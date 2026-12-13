@@ -20,3 +20,18 @@ GET {{host}}/state
 
 ### Latest raw payload from Dota 2
 GET {{host}}/state/raw
+
+### Hero/item data status (download progress)
+GET {{host}}/data/status
+
+### Force a fresh download from OpenDota
+POST {{host}}/data/refresh
+
+### All heroes
+GET {{host}}/heroes
+
+### Axe: who he beats and who beats him
+GET {{host}}/heroes/axe/matchups?top=10&minGames=30
+
+### Axe: popular items per stage
+GET {{host}}/heroes/axe/items?top=8

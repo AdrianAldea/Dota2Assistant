@@ -1,0 +1,77 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Dota2Assistant.Core.OpenDota;
+
+public sealed class OpenDotaOptions
+{
+    public const string Section = "OpenDota";
+
+    public string BaseUrl { get; set; } = "https://api.opendota.com/api/";
+
+    /// <summary>Optional. Without a key OpenDota allows about 60 requests per minute.</summary>
+    public string? ApiKey { get; set; }
+
+    /// <summary>Minimum time between requests, to stay under the rate limit.</summary>
+    public TimeSpan MinRequestInterval { get; set; } = TimeSpan.FromSeconds(1.1);
+
+    /// <summary>Where the downloaded data is cached. Empty = %LOCALAPPDATA%/Dota2Assistant/dota-data.json.</summary>
+    public string? CachePath { get; set; }
+
+    /// <summary>How old the cache may get before it is downloaded again.</summary>
+    public TimeSpan RefreshAfter { get; set; } = TimeSpan.FromHours(24);
+}
+
+/// <summary>Thin client for the OpenDota API. Calls are serialized and spaced out by MinRequestInterval.</summary>
+public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, TimeProvider clock)
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private DateTimeOffset _lastRequest = DateTimeOffset.MinValue;
+
+    public Task<List<OdHeroStats>> GetHeroStatsAsync(CancellationToken ct) =>
+        GetAsync<List<OdHeroStats>>("heroStats", ct);
+
+    public Task<Dictionary<string, OdItem>> GetItemsAsync(CancellationToken ct) =>
+        GetAsync<Dictionary<string, OdItem>>("constants/items", ct);
+
+    public Task<List<OdMatchup>> GetMatchupsAsync(int heroId, CancellationToken ct) =>
+        GetAsync<List<OdMatchup>>($"heroes/{heroId}/matchups", ct);
+
+    public Task<OdItemPopularity> GetItemPopularityAsync(int heroId, CancellationToken ct) =>
+        GetAsync<OdItemPopularity>($"heroes/{heroId}/itemPopularity", ct);
+
+    private async Task<T> GetAsync<T>(string path, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var wait = _lastRequest + options.MinRequestInterval - clock.GetUtcNow();
+            if (wait > TimeSpan.Zero)
+                await Task.Delay(wait, clock, ct);
+
+            var url = string.IsNullOrWhiteSpace(options.ApiKey)
+                ? path
+                : $"{path}?api_key={Uri.EscapeDataString(options.ApiKey)}";
+
+            try
+            {
+                return await http.GetFromJsonAsync<T>(url, Json, ct)
+                       ?? throw new InvalidOperationException($"OpenDota returned an empty response for {path}");
+            }
+            finally
+            {
+                _lastRequest = clock.GetUtcNow();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}

@@ -1,10 +1,39 @@
+using Dota2Assistant.Api.Data;
+using Dota2Assistant.Api.Endpoints;
+using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Gsi;
+using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.State;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSingleton<GameStateStore>();
+var openDotaOptions = builder.Configuration.GetSection(OpenDotaOptions.Section).Get<OpenDotaOptions>() ?? new();
+
 builder.Services.AddSingleton(TimeProvider.System);
+
+// Step 1: live game state from Dota 2
+builder.Services.AddSingleton<GameStateStore>();
+builder.Services.AddSingleton<GameEventFormatter>();
+
+// Step 2: hero and item data from OpenDota, cached on disk
+builder.Services.AddSingleton(openDotaOptions);
+// Singleton (not a typed client) so the rate limiter inside it is shared by all callers.
+builder.Services.AddSingleton(sp =>
+{
+    var http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) })
+    {
+        BaseAddress = new Uri(openDotaOptions.BaseUrl),
+        Timeout = TimeSpan.FromSeconds(30),
+    };
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("Dota2Assistant/0.2 (+https://github.com/AdrianAldea/Dota2Assistant)");
+    return new OpenDotaClient(http, openDotaOptions, sp.GetRequiredService<TimeProvider>());
+});
+builder.Services.AddSingleton(new DotaDataCache(
+    string.IsNullOrWhiteSpace(openDotaOptions.CachePath) ? DotaDataCache.DefaultPath() : openDotaOptions.CachePath));
+builder.Services.AddSingleton<DotaDataRepository>();
+builder.Services.AddSingleton<DotaDataUpdater>();
+builder.Services.AddHostedService<DotaDataRefreshService>();
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = GsiJson.Options.PropertyNamingPolicy;
@@ -19,48 +48,7 @@ if (string.IsNullOrWhiteSpace(expectedToken))
     throw new InvalidOperationException("Gsi:AuthToken is missing from configuration. It must match the token in the Dota 2 cfg file.");
 
 app.MapGet("/", () => Results.Ok(new { service = "Dota2Assistant", status = "running" }));
-
-// Dota 2 posts the game state here (see gsi/gamestate_integration_dota2assistant.cfg).
-app.MapPost("/gsi", async (HttpRequest request, GameStateStore store, TimeProvider clock, ILogger<Program> log) =>
-{
-    using var reader = new StreamReader(request.Body);
-    var json = await reader.ReadToEndAsync();
-
-    GameState? state;
-    try
-    {
-        state = GsiJson.Parse(json);
-    }
-    catch (System.Text.Json.JsonException ex)
-    {
-        log.LogWarning("Received GSI payload that is not valid JSON: {Error}", ex.Message);
-        return Results.BadRequest();
-    }
-
-    if (state is null)
-        return Results.BadRequest();
-
-    if (state.Auth?.Token != expectedToken)
-    {
-        log.LogWarning("Rejected GSI payload with a wrong or missing auth token");
-        return Results.Unauthorized();
-    }
-
-    foreach (var e in store.Update(state, json, clock.GetUtcNow()))
-        log.LogInformation("{Event}", e.Describe());
-
-    return Results.Ok();
-});
-
-// Latest parsed state, for debugging and for the future overlay/UI.
-app.MapGet("/state", (GameStateStore store) =>
-    store.Current is null
-        ? Results.NotFound(new { message = "No game state received yet. Is Dota 2 running with the cfg file installed?" })
-        : Results.Ok(new { receivedAt = store.ReceivedAt, state = store.Current with { Auth = null } }));
-
-// Exactly what Dota 2 sent last, useful to discover fields we don't model yet.
-// Local debugging only: it includes the auth token.
-app.MapGet("/state/raw", (GameStateStore store) =>
-    store.RawJson is null ? Results.NotFound() : Results.Text(store.RawJson, "application/json"));
+app.MapGsiEndpoints(expectedToken);
+app.MapDataEndpoints();
 
 app.Run();

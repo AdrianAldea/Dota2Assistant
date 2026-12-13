@@ -1,0 +1,82 @@
+using Dota2Assistant.Core.Data;
+using Dota2Assistant.Core.OpenDota;
+
+namespace Dota2Assistant.Api.Data;
+
+/// <summary>Downloads a fresh <see cref="DotaData"/> from OpenDota, then saves and publishes it.</summary>
+public sealed class DotaDataUpdater(
+    OpenDotaClient openDota,
+    DotaDataRepository repository,
+    DotaDataCache cache,
+    TimeProvider clock,
+    ILogger<DotaDataUpdater> log)
+{
+    private readonly SemaphoreSlim _running = new(1, 1);
+
+    public bool IsRunning => _running.CurrentCount == 0;
+    public string? Progress { get; private set; }
+
+    /// <summary>Returns false if an update is already running.</summary>
+    public async Task<bool> UpdateAsync(CancellationToken ct)
+    {
+        if (!await _running.WaitAsync(0, ct))
+            return false;
+
+        try
+        {
+            var data = await DownloadAsync(ct);
+            await cache.SaveAsync(data, ct);
+            repository.Replace(data);
+            log.LogInformation("Dota data updated: {Heroes} heroes, {Items} items, saved to {Path}",
+                data.Heroes.Count, data.Items.Count, cache.Path);
+            return true;
+        }
+        finally
+        {
+            Progress = null;
+            _running.Release();
+        }
+    }
+
+    private async Task<DotaData> DownloadAsync(CancellationToken ct)
+    {
+        log.LogInformation("Downloading hero and item data from OpenDota...");
+        var heroes = (await openDota.GetHeroStatsAsync(ct)).Select(DotaDataMapper.ToHero).OrderBy(h => h.Id).ToList();
+        var items = DotaDataMapper.ToItems(await openDota.GetItemsAsync(ct));
+
+        // Per-hero data: two calls per hero, rate limited, so this takes a few minutes.
+        // If one hero fails we keep its previous data instead of failing the whole update.
+        var previous = repository.Data;
+        var matchups = new Dictionary<int, List<Matchup>>();
+        var builds = new Dictionary<int, ItemBuild>();
+
+        for (var i = 0; i < heroes.Count; i++)
+        {
+            var hero = heroes[i];
+            Progress = $"{i + 1}/{heroes.Count} {hero.LocalizedName}";
+            try
+            {
+                matchups[hero.Id] = DotaDataMapper.ToMatchups(await openDota.GetMatchupsAsync(hero.Id, ct));
+                builds[hero.Id] = DotaDataMapper.ToItemBuild(await openDota.GetItemPopularityAsync(hero.Id, ct));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+            {
+                log.LogWarning("Could not download data for {Hero}: {Error}. Keeping the previous data.", hero.LocalizedName, ex.Message.TrimEnd('.'));
+                if (previous.Matchups.TryGetValue(hero.Id, out var oldMatchups)) matchups[hero.Id] = oldMatchups;
+                if (previous.ItemBuilds.TryGetValue(hero.Id, out var oldBuild)) builds[hero.Id] = oldBuild;
+            }
+
+            if ((i + 1) % 20 == 0)
+                log.LogInformation("Downloaded data for {Done}/{Total} heroes", i + 1, heroes.Count);
+        }
+
+        return new DotaData
+        {
+            FetchedAt = clock.GetUtcNow(),
+            Heroes = heroes,
+            Items = items,
+            Matchups = matchups,
+            ItemBuilds = builds,
+        };
+    }
+}
