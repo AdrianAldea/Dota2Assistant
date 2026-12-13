@@ -3,6 +3,7 @@ using Dota2Assistant.Api.Endpoints;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Gsi;
+using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.State;
 
@@ -38,12 +39,17 @@ builder.Services.AddHostedService<DotaDataRefreshService>();
 // Step 3: pick suggestions
 builder.Services.AddSingleton(builder.Configuration.GetSection(DraftOptions.Section).Get<DraftOptions>() ?? new());
 builder.Services.AddSingleton<PickSuggester>();
+builder.Services.AddSingleton<CurrentDraft>();
+
+// Step 4: item suggestions
+builder.Services.AddSingleton<ItemSuggester>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = GsiJson.Options.PropertyNamingPolicy;
     o.SerializerOptions.DefaultIgnoreCondition = GsiJson.Options.DefaultIgnoreCondition;
     o.SerializerOptions.WriteIndented = true;
+    o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 });
 
 var app = builder.Build();
@@ -60,5 +66,6 @@ app.MapGet("/health", () => Results.Ok(new { service = "Dota2Assistant", status 
 app.MapGsiEndpoints(expectedToken);
 app.MapDataEndpoints();
 app.MapDraftEndpoints();
+app.MapItemEndpoints();
 
 app.Run();

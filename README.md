@@ -11,8 +11,8 @@ It reads the game through Valve's official **Game State Integration (GSI)**: Dot
 | 1 | GSI receiver: Minimal API that receives and logs the live game state | ✅ done |
 | 2 | Hero, matchup and item data from OpenDota, cached locally and refreshed daily | ✅ done |
 | 3 | Pick suggester with a draft page (enemy picks entered manually) | ✅ done |
-| 4 | Item suggestions based on gold and enemy heroes | ⏳ next |
-| 5 | Overlay window, screen recognition of enemy picks, LLM explanations | |
+| 4 | Item suggestions based on your hero, gold, items and the enemy heroes | ✅ done |
+| 5 | Overlay window, screen recognition of enemy picks, LLM explanations | ⏳ next |
 
 ## Project layout
 
@@ -80,6 +80,8 @@ Item gone: Magic Wand (slot3)
 | GET | `/heroes/{hero}/items?top=8` | Most bought items per stage: start, early, mid, late |
 | POST | `/draft/suggest` | Ranked picks for a draft (see below) |
 | GET | `/draft/config` | Current scoring settings and comfort heroes |
+| GET/PUT | `/draft/current` | The draft entered on the page (used for counter items) |
+| GET | `/items/suggest` | What to buy next. Uses the live game and the saved draft; override with `?hero=axe&gold=2500&time=900&owned=item_blink&enemies=Riki,Lion` |
 
 ## Hero and item data (OpenDota)
 
@@ -130,6 +132,19 @@ You can set your heroes permanently in `appsettings.json`:
 ```
 
 Ally synergy isn't scored yet: OpenDota doesn't offer pair data cheaply. That's a candidate for a later step.
+
+## Item suggestions
+
+When the game starts, the page switches to the **Items** tab by itself. It refreshes every 3 seconds with your hero, gold and items from Dota 2, and the enemies you entered in the draft.
+
+Each suggestion combines two things:
+
+- **Popular**: what players buy on your hero now and in the next stage. Stages are start (before the horn), early (0–10 min), mid (10–25) and late.
+- **Counters**: items that answer what the enemies do, from a hand-written list in `src/Dota2Assistant.Core/Items`. `EnemyThreats.cs` lists what each hero brings (invisible, magic damage, disables, silences, healing, evasion, illusions, physical burst, escapes, passives, buffs) and `ItemRules.cs` lists which items answer each one. Counter items your hero rarely buys count for less, except ones that suit anyone (BKB, Dust, Sentries, Ghost Scepter).
+
+Items you have, and the parts they were built from, are never suggested. Plain components like Ogre Axe only show before the horn. The cost shown is what's left after the components you already hold, and **BUY NOW** means you have the gold.
+
+The threat list covers 68 heroes. Heroes not listed simply add no counters, so add them to `EnemyThreats.cs` as you find gaps.
 
 ## Testing without the game
 

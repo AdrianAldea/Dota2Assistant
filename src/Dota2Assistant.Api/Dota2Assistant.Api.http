@@ -47,3 +47,15 @@ Content-Type: application/json
   "role": "Carry",
   "top": 10
 }
+
+### Save the current draft (the page does this automatically)
+PUT {{host}}/draft/current
+Content-Type: application/json
+
+{ "enemies": ["Riki", "Lion", "Phantom Assassin"], "allies": [], "banned": [] }
+
+### Item suggestions from the live game + saved draft
+GET {{host}}/items/suggest
+
+### Item suggestions without the game
+GET {{host}}/items/suggest?hero=axe&gold=2600&time=720&owned=item_blink,item_phase_boots,item_ogre_axe&enemies=Riki,Lion,Phantom Assassin&top=8

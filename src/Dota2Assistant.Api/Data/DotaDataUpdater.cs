@@ -72,6 +72,7 @@ public sealed class DotaDataUpdater(
 
         return new DotaData
         {
+            Version = DotaData.CurrentVersion,
             FetchedAt = clock.GetUtcNow(),
             Heroes = heroes,
             Items = items,

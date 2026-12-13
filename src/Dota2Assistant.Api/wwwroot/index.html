@@ -73,6 +73,22 @@
   .bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
   .bar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line); }
   .empty { color: var(--muted); padding: 20px 4px; text-align: center; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 12px; color: var(--muted); font-weight: 600; }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .panel { display: none; } .panel.active { display: block; }
+  .game-line { display: flex; gap: 8px; align-items: baseline; margin-bottom: 10px; }
+  .game-line .gold { color: var(--accent); font-weight: 700; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .threats { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .item { display: grid; grid-template-columns: 52px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: 8px; background: var(--panel-2); margin-bottom: 6px; }
+  .item .icon { width: 52px; height: 38px; border-radius: 4px; overflow: hidden; background: #0b0e12; }
+  .item .icon img { width: 100%; height: 100%; object-fit: cover; }
+  .item .title { font-weight: 600; }
+  .item .reason { color: var(--muted); font-size: 12px; }
+  .item .reason .vs { color: #d8a0a0; }
+  .cost { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .cost small { display: block; color: var(--muted); font-size: 11px; }
+  .buy { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; color: #0e1116; background: var(--accent); border-radius: 4px; padding: 0 6px; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
 </style>
 </head>
@@ -105,7 +121,11 @@
   </section>
 
   <section>
-    <h2>Suggested picks</h2>
+    <div class="tabs">
+      <button class="tab active" data-tab="picks">Picks</button>
+      <button class="tab" data-tab="items">Items</button>
+    </div>
+    <div class="panel active" id="panel-picks">
     <div class="controls">
       <label>Role
         <select id="role">
@@ -120,11 +140,16 @@
     </div>
     <div id="unknown" class="warn-box"></div>
     <div id="picks"><div class="empty">Add enemy heroes to get suggestions.</div></div>
+    </div>
+    <div class="panel" id="panel-items">
+      <div id="items"><div class="empty">Waiting for your hero from Dota 2…</div></div>
+    </div>
   </section>
 </main>
 
 <script>
 const CDN = "https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/";
+const ITEM_CDN = "https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/";
 const LIMITS = { enemies: 5, allies: 4, banned: 24 };
 const ORDER = ["enemies", "allies", "banned"];
 const state = { heroes: [], byId: new Map(), draft: { enemies: [], allies: [], banned: [] }, active: "enemies" };
@@ -209,7 +234,21 @@ function renderDraft() {
   }
   document.querySelectorAll(".team").forEach(t => t.classList.toggle("active", t.dataset.list === state.active));
   store.set("d2a.draft", state.draft);
+  saveDraftToServer();
   applyFilter();
+}
+
+// The server keeps the draft so in-game item suggestions know the enemies.
+let saveTimer = 0;
+function saveDraftToServer() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const d = state.draft;
+    fetch("/draft/current", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enemies: d.enemies.map(String), allies: d.allies.map(String), banned: d.banned.map(String) }),
+    }).catch(() => { });
+  }, 300);
 }
 
 function add(id) {
@@ -269,12 +308,45 @@ async function suggest() {
   }).join("") : `<div class="empty">No heroes match the filters.</div>`;
 }
 
+// ---- Items tab ----
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + name));
+  if (name === "items") loadItems();
+}
+
+async function loadItems() {
+  const res = await fetch("/items/suggest?top=8").catch(() => null);
+  if (!res) return;
+  if (!res.ok) {
+    const msg = res.status === 404 ? "Waiting for your hero from Dota 2…" : res.status === 503 ? "Hero data is still downloading…" : `Could not get items (${res.status}).`;
+    $("items").innerHTML = `<div class="empty">${msg}</div>`;
+    return;
+  }
+  const s = await res.json();
+  const threats = s.enemy_threats.filter(t => t.threats.length).map(t => `${esc(t.enemy)}: ${esc(t.threats.join(", "))}`).join(" · ");
+  $("items").innerHTML = `
+    <div class="game-line"><strong>${esc(s.hero)}</strong><span class="reason">${esc(s.stage)} game</span><span class="gold">${s.gold} gold</span></div>
+    ${threats ? `<div class="threats">${threats}</div>` : `<div class="threats">Add enemy heroes in the draft to get counter items.</div>`}
+    ${s.items.map(i => `
+      <div class="item">
+        <div class="icon"><img src="${ITEM_CDN}${esc(i.key)}.png" alt="" onerror="this.style.display='none'"></div>
+        <div><div class="title">${esc(i.name)}</div>
+             <div class="reason">${i.reasons.map(r => r.startsWith("vs ") ? `<span class="vs">${esc(r)}</span>` : esc(r)).join(" · ")}</div></div>
+        <div class="cost">${i.remaining_cost < i.cost ? `${i.remaining_cost}<small>of ${i.cost}</small>` : i.cost}
+             ${i.can_afford ? `<div><span class="buy">BUY NOW</span></div>` : `<small>${i.remaining_cost - s.gold} more</small>`}</div>
+      </div>`).join("") || `<div class="empty">No suggestions.</div>`}`;
+}
+
+setInterval(() => { if ($("panel-items").classList.contains("active")) loadItems(); }, 3000);
+
 // Shows the live game phase and your hero from Dota 2 (step 1), if the game is running.
 const PHASES = {
   DOTA_GAMERULES_STATE_HERO_SELECTION: "Hero selection", DOTA_GAMERULES_STATE_STRATEGY_TIME: "Strategy time",
   DOTA_GAMERULES_STATE_PRE_GAME: "Pre-game", DOTA_GAMERULES_STATE_GAME_IN_PROGRESS: "In game",
   DOTA_GAMERULES_STATE_POST_GAME: "Post-game",
 };
+let lastPhase = null;
 async function pollGame() {
   try {
     const r = await fetch("/state");
@@ -284,12 +356,22 @@ async function pollGame() {
       const hero = g.hero?.name ? state.heroes.find(h => h.name === g.hero.name)?.localized_name : null;
       $("gamePill").className = "pill ok";
       $("gamePill").textContent = hero ? `${phase} · you: ${hero}` : phase;
+
+      // Switch tabs automatically when the game moves between draft and playing.
+      const playing = ["DOTA_GAMERULES_STATE_PRE_GAME", "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"].includes(g.map?.game_state);
+      const drafting = g.map?.game_state === "DOTA_GAMERULES_STATE_HERO_SELECTION";
+      if (g.map?.game_state !== lastPhase) {
+        if (playing && hero) showTab("items");
+        if (drafting) showTab("picks");
+        lastPhase = g.map?.game_state;
+      }
     }
   } catch { }
   setTimeout(pollGame, 2000);
 }
 
 // Events
+document.querySelector(".tabs").addEventListener("click", e => { const t = e.target.closest(".tab"); if (t) showTab(t.dataset.tab); });
 $("grid").addEventListener("click", e => { const el = e.target.closest(".hero"); if (el) add(+el.dataset.id); });
 document.querySelector(".teams").addEventListener("click", e => {
   const slot = e.target.closest(".slot.filled");

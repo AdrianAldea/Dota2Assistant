@@ -28,7 +28,9 @@ public static class DotaDataMapper
                  Key = kv.Key,
                  DisplayName = kv.Value.Dname ?? kv.Key,
                  Cost = kv.Value.Cost ?? 0,
-                 Components = kv.Value.Components ?? [],
+                 Qual = kv.Value.Qual,
+                 // OpenDota lists recipes as empty strings; drop them.
+                 Components = (kv.Value.Components ?? []).Where(c => !string.IsNullOrEmpty(c)).ToArray(),
              })
              .OrderBy(i => i.Id)
              .ToList();

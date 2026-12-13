@@ -27,7 +27,7 @@ public sealed class DotaDataRefreshService(
             var wait = CheckInterval;
             var age = clock.GetUtcNow() - repository.Data.FetchedAt;
 
-            if (!repository.IsLoaded || age > options.RefreshAfter)
+            if (!repository.IsLoaded || age > options.RefreshAfter || repository.Data.Version < DotaData.CurrentVersion)
             {
                 try
                 {

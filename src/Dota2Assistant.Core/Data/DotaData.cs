@@ -4,6 +4,10 @@ namespace Dota2Assistant.Core.Data;
 
 public sealed record DotaData
 {
+    /// <summary>Bump when the cached shape changes, so older caches are downloaded again.</summary>
+    public const int CurrentVersion = 2;
+
+    public int Version { get; init; }
     public DateTimeOffset FetchedAt { get; init; }
     public List<Hero> Heroes { get; init; } = [];
     public List<Item> Items { get; init; } = [];
@@ -46,7 +50,13 @@ public sealed record Item
 
     public string DisplayName { get; init; } = "";
     public int Cost { get; init; }
+
+    /// <summary>OpenDota quality: component, consumable, common, rare, epic, artifact, secret_shop. Null for neutral items and recipes.</summary>
+    public string? Qual { get; init; }
+
     public string[] Components { get; init; } = [];
+
+    public bool IsConsumable => Qual is not null && Qual.StartsWith("consumable", StringComparison.Ordinal);
 
     /// <summary>Name as GSI sends it, e.g. "item_blink".</summary>
     public string GsiName => "item_" + Key;

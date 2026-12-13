@@ -13,6 +13,14 @@ public static class DraftEndpoints
                 ? Results.Ok(suggester.Suggest(request))
                 : Results.Problem("Hero data is still downloading. Check /data/status.", statusCode: StatusCodes.Status503ServiceUnavailable));
 
+        // The draft page saves the draft here, so in-game item suggestions know the enemy heroes.
+        app.MapGet("/draft/current", (CurrentDraft draft) => draft.State);
+        app.MapPut("/draft/current", (DraftState state, CurrentDraft draft) =>
+        {
+            draft.Set(state);
+            return Results.NoContent();
+        });
+
         app.MapGet("/draft/config", (DraftOptions options) => new
         {
             options.ComfortHeroes,
