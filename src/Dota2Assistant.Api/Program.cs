@@ -1,6 +1,7 @@
 using Dota2Assistant.Api.Data;
 using Dota2Assistant.Api.Endpoints;
 using Dota2Assistant.Core.Data;
+using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.State;
@@ -34,6 +35,10 @@ builder.Services.AddSingleton<DotaDataRepository>();
 builder.Services.AddSingleton<DotaDataUpdater>();
 builder.Services.AddHostedService<DotaDataRefreshService>();
 
+// Step 3: pick suggestions
+builder.Services.AddSingleton(builder.Configuration.GetSection(DraftOptions.Section).Get<DraftOptions>() ?? new());
+builder.Services.AddSingleton<PickSuggester>();
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = GsiJson.Options.PropertyNamingPolicy;
@@ -47,8 +52,13 @@ var expectedToken = app.Configuration["Gsi:AuthToken"];
 if (string.IsNullOrWhiteSpace(expectedToken))
     throw new InvalidOperationException("Gsi:AuthToken is missing from configuration. It must match the token in the Dota 2 cfg file.");
 
-app.MapGet("/", () => Results.Ok(new { service = "Dota2Assistant", status = "running" }));
+// The draft page lives in wwwroot/index.html and is served at /.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapGet("/health", () => Results.Ok(new { service = "Dota2Assistant", status = "running" }));
 app.MapGsiEndpoints(expectedToken);
 app.MapDataEndpoints();
+app.MapDraftEndpoints();
 
 app.Run();

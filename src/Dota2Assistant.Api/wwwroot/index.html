@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dota2Assistant · Draft</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel-2: #1d232c; --line: #2a313c;
+    --text: #e6e9ee; --muted: #8b95a3; --radiant: #5bbf6a; --dire: #d9534f;
+    --ban: #6c7480; --accent: #e8b44c; --good: #5bbf6a; --bad: #d9534f;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .5px; }
+  header h1 span { color: var(--accent); }
+  .pill { padding: 3px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .pill.ok { color: var(--good); border-color: #2e5a35; }
+  .pill.warn { color: var(--accent); border-color: #6b5426; }
+  .spacer { flex: 1; }
+  button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: #46505e; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; padding: 16px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+
+  .teams { display: grid; gap: 10px; margin-bottom: 14px; }
+  .team { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; border: 2px solid transparent; background: var(--panel-2); cursor: pointer; }
+  .team.active { border-color: var(--accent); }
+  .team .label { width: 74px; font-weight: 600; font-size: 13px; }
+  .team.enemies .label { color: var(--dire); }
+  .team.allies .label { color: var(--radiant); }
+  .team.banned .label { color: var(--ban); }
+  .slots { display: flex; gap: 6px; flex-wrap: wrap; }
+  .slot { width: 72px; height: 41px; border-radius: 4px; border: 1px dashed var(--line); position: relative; overflow: hidden; background: #0b0e12; }
+  .slot.filled { border-style: solid; cursor: pointer; }
+  .slot.filled:hover::after { content: "✕"; position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); font-size: 16px; }
+  .slot img, .hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .slot .name, .hero .name { position: absolute; inset: auto 0 0 0; font-size: 10px; padding: 1px 3px; background: rgba(0,0,0,.65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .toolbar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  input[type=search], input[type=text], select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+  input[type=search] { flex: 1; min-width: 180px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+  .hero { position: relative; aspect-ratio: 16/9; border-radius: 4px; overflow: hidden; cursor: pointer; background: #0b0e12; border: 1px solid transparent; }
+  .hero:hover { border-color: var(--accent); }
+  .hero.used { opacity: .18; pointer-events: none; }
+  .hero.dim { display: none; }
+  .hero.first { outline: 2px solid var(--accent); }
+  .fallback { width: 100%; height: 100%; display: grid; place-items: center; font-weight: 700; color: var(--muted); }
+
+  .controls { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .controls label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); flex: 1; min-width: 130px; }
+  .controls input, .controls select { width: 100%; min-width: 0; }
+  .pick { display: grid; grid-template-columns: 24px 64px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: 8px; background: var(--panel-2); margin-bottom: 6px; cursor: pointer; }
+  .pick:hover { background: #232a34; }
+  .pick .rank { color: var(--muted); text-align: center; font-weight: 600; }
+  .pick .icon { width: 64px; height: 36px; border-radius: 4px; overflow: hidden; background: #0b0e12; }
+  .pick .title { font-weight: 600; }
+  .pick .title .star { color: var(--accent); margin-left: 4px; }
+  .pick .reason { color: var(--muted); font-size: 12px; }
+  .score { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .score.pos { color: var(--good); } .score.neg { color: var(--bad); }
+  .detail { grid-column: 2 / -1; display: none; gap: 4px; padding-top: 4px; }
+  .pick.open .detail { display: grid; }
+  .bar { display: grid; grid-template-columns: 110px 1fr 70px; gap: 8px; align-items: center; font-size: 12px; }
+  .bar .track { height: 6px; background: #0b0e12; border-radius: 3px; position: relative; }
+  .bar .fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .bar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line); }
+  .empty { color: var(--muted); padding: 20px 4px; text-align: center; }
+  .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dota2<span>Assistant</span> · Draft</h1>
+  <span id="dataPill" class="pill">Hero data…</span>
+  <span id="gamePill" class="pill">No game detected</span>
+  <div class="spacer"></div>
+  <button id="resetBtn" title="Clear the draft">Reset draft</button>
+</header>
+
+<main>
+  <section>
+    <div class="teams">
+      <div class="team enemies active" data-list="enemies"><div class="label">Enemies</div><div class="slots" id="slots-enemies"></div></div>
+      <div class="team allies" data-list="allies"><div class="label">Your team</div><div class="slots" id="slots-allies"></div></div>
+      <div class="team banned" data-list="banned"><div class="label">Bans</div><div class="slots" id="slots-banned"></div></div>
+    </div>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search hero… (Enter adds the highlighted one)" autocomplete="off">
+      <select id="attr">
+        <option value="">All attributes</option>
+        <option value="str">Strength</option><option value="agi">Agility</option>
+        <option value="int">Intelligence</option><option value="all">Universal</option>
+      </select>
+    </div>
+    <p class="hint">Click a row above to choose where heroes go, then click heroes. <kbd>Tab</kbd> switches row. Click a slot to remove.</p>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section>
+    <h2>Suggested picks</h2>
+    <div class="controls">
+      <label>Role
+        <select id="role">
+          <option value="">Any</option>
+          <option>Carry</option><option>Support</option><option>Nuker</option><option>Disabler</option>
+          <option>Initiator</option><option>Durable</option><option>Escape</option><option>Pusher</option>
+        </select>
+      </label>
+      <label>Your heroes (comma separated)
+        <input id="comfort" type="text" placeholder="e.g. Axe, Lion, Juggernaut">
+      </label>
+    </div>
+    <div id="unknown" class="warn-box"></div>
+    <div id="picks"><div class="empty">Add enemy heroes to get suggestions.</div></div>
+  </section>
+</main>
+
+<script>
+const CDN = "https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/";
+const LIMITS = { enemies: 5, allies: 4, banned: 24 };
+const ORDER = ["enemies", "allies", "banned"];
+const state = { heroes: [], byId: new Map(), draft: { enemies: [], allies: [], banned: [] }, active: "enemies" };
+
+// Browser storage is a convenience only; the page works without it.
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } },
+};
+
+const $ = id => document.getElementById(id);
+const shortName = h => h.name.replace("npc_dota_hero_", "");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+
+function heroImg(h) {
+  const initials = h.localized_name.split(/[\s-]/).map(w => w[0]).join("").slice(0, 3);
+  return `<img src="${CDN}${shortName(h)}.png" alt="" loading="lazy"
+    onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'fallback',textContent:'${esc(initials)}'}))">`;
+}
+
+async function loadHeroes() {
+  const status = await fetch("/data/status").then(r => r.json()).catch(() => null);
+  if (!status || !status.loaded) {
+    $("dataPill").className = "pill warn";
+    $("dataPill").textContent = status?.progress ? `Downloading hero data ${status.progress}` : "Hero data downloading…";
+    setTimeout(loadHeroes, 3000);
+    return;
+  }
+  $("dataPill").className = "pill ok";
+  $("dataPill").textContent = `${status.heroes} heroes · data from ${new Date(status.fetched_at).toLocaleDateString()}`;
+
+  state.heroes = (await fetch("/heroes").then(r => r.json()))
+    .sort((a, b) => a.localized_name.localeCompare(b.localized_name));
+  state.heroes.forEach(h => state.byId.set(h.id, h));
+
+  const saved = store.get("d2a.draft", null);
+  if (saved) for (const k of ORDER) state.draft[k] = (saved[k] || []).filter(id => state.byId.has(id));
+
+  renderGrid();
+  renderDraft();
+  suggest();
+}
+
+function renderGrid() {
+  $("grid").innerHTML = state.heroes.map(h =>
+    `<div class="hero" data-id="${h.id}" title="${esc(h.localized_name)}">${heroImg(h)}<div class="name">${esc(h.localized_name)}</div></div>`
+  ).join("");
+  applyFilter();
+}
+
+function used() { return new Set(ORDER.flatMap(k => state.draft[k])); }
+
+function applyFilter() {
+  const q = $("search").value.trim().toLowerCase();
+  const attr = $("attr").value;
+  const taken = used();
+  let first = null;
+  for (const el of $("grid").children) {
+    const h = state.byId.get(+el.dataset.id);
+    const match = (!q || h.localized_name.toLowerCase().includes(q) || shortName(h).includes(q)) && (!attr || h.primary_attr === attr);
+    el.classList.toggle("dim", !match);
+    el.classList.toggle("used", taken.has(h.id));
+    el.classList.remove("first");
+    if (match && !taken.has(h.id) && !first && q) first = el;
+  }
+  if (first) first.classList.add("first");
+}
+
+function renderDraft() {
+  for (const k of ORDER) {
+    const ids = state.draft[k];
+    const slots = Math.max(LIMITS[k] === 24 ? Math.max(ids.length + 1, 4) : LIMITS[k], ids.length);
+    let html = "";
+    for (let i = 0; i < Math.min(slots, LIMITS[k]); i++) {
+      const h = state.byId.get(ids[i]);
+      html += h
+        ? `<div class="slot filled" data-list="${k}" data-id="${h.id}" title="Remove ${esc(h.localized_name)}">${heroImg(h)}<div class="name">${esc(h.localized_name)}</div></div>`
+        : `<div class="slot"></div>`;
+    }
+    $("slots-" + k).innerHTML = html;
+  }
+  document.querySelectorAll(".team").forEach(t => t.classList.toggle("active", t.dataset.list === state.active));
+  store.set("d2a.draft", state.draft);
+  applyFilter();
+}
+
+function add(id) {
+  const list = state.draft[state.active];
+  if (used().has(id)) return;
+  if (list.length >= LIMITS[state.active]) return;
+  list.push(id);
+  // After the 5th enemy, move on to allies automatically.
+  if (state.active === "enemies" && list.length === LIMITS.enemies) state.active = "allies";
+  $("search").value = "";
+  renderDraft();
+  suggest();
+}
+
+function remove(listName, id) {
+  state.draft[listName] = state.draft[listName].filter(x => x !== id);
+  renderDraft();
+  suggest();
+}
+
+let pending = 0;
+async function suggest() {
+  const ticket = ++pending;
+  const d = state.draft;
+  if (d.enemies.length === 0) {
+    $("picks").innerHTML = `<div class="empty">Add enemy heroes to get suggestions.</div>`;
+    $("unknown").textContent = "";
+    return;
+  }
+  const body = {
+    enemies: d.enemies.map(String), allies: d.allies.map(String), banned: d.banned.map(String),
+    comfort_heroes: $("comfort").value.split(",").map(s => s.trim()).filter(Boolean),
+    role: $("role").value || null, top: 12,
+  };
+  const res = await fetch("/draft/suggest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (ticket !== pending) return; // a newer request is on the way
+  if (!res.ok) { $("picks").innerHTML = `<div class="empty">Could not get suggestions (${res.status}).</div>`; return; }
+  const s = await res.json();
+
+  $("unknown").textContent = s.unknown_heroes?.length ? `Not recognised: ${s.unknown_heroes.join(", ")}` : "";
+  $("picks").innerHTML = s.picks.length ? s.picks.map((p, i) => {
+    const h = state.byId.get(p.hero.id) || { name: p.hero.name, localized_name: p.hero.localized_name };
+    const bars = p.vs_enemies.map(v => {
+      const w = Math.min(Math.abs(v.advantage) / 0.1, 1) * 50;
+      const style = v.advantage >= 0 ? `left:50%;width:${w}%;background:var(--good)` : `right:50%;width:${w}%;background:var(--bad)`;
+      const games = v.games ? `${(v.win_rate * 100).toFixed(0)}% / ${v.games}g` : "no data";
+      return `<div class="bar"><span>vs ${esc(v.enemy)}</span><div class="track"><div class="mid"></div><div class="fill" style="${style}"></div></div><span title="raw win rate / games">${games}</span></div>`;
+    }).join("");
+    return `<div class="pick" data-id="${p.hero.id}">
+      <div class="rank">${i + 1}</div>
+      <div class="icon">${heroImg(h)}</div>
+      <div><div class="title">${esc(p.hero.localized_name)}${p.is_comfort ? '<span class="star" title="One of your heroes">★</span>' : ""}</div>
+           <div class="reason">${esc(p.reason)}</div></div>
+      <div class="score ${p.score >= 0 ? "pos" : "neg"}" title="Counter ${pct(p.counter_score)} · Patch strength ${pct(p.strength_score)}">${pct(p.score)}</div>
+      <div class="detail">${bars}</div>
+    </div>`;
+  }).join("") : `<div class="empty">No heroes match the filters.</div>`;
+}
+
+// Shows the live game phase and your hero from Dota 2 (step 1), if the game is running.
+const PHASES = {
+  DOTA_GAMERULES_STATE_HERO_SELECTION: "Hero selection", DOTA_GAMERULES_STATE_STRATEGY_TIME: "Strategy time",
+  DOTA_GAMERULES_STATE_PRE_GAME: "Pre-game", DOTA_GAMERULES_STATE_GAME_IN_PROGRESS: "In game",
+  DOTA_GAMERULES_STATE_POST_GAME: "Post-game",
+};
+async function pollGame() {
+  try {
+    const r = await fetch("/state");
+    if (r.ok) {
+      const { state: g } = await r.json();
+      const phase = PHASES[g.map?.game_state] || "In menus";
+      const hero = g.hero?.name ? state.heroes.find(h => h.name === g.hero.name)?.localized_name : null;
+      $("gamePill").className = "pill ok";
+      $("gamePill").textContent = hero ? `${phase} · you: ${hero}` : phase;
+    }
+  } catch { }
+  setTimeout(pollGame, 2000);
+}
+
+// Events
+$("grid").addEventListener("click", e => { const el = e.target.closest(".hero"); if (el) add(+el.dataset.id); });
+document.querySelector(".teams").addEventListener("click", e => {
+  const slot = e.target.closest(".slot.filled");
+  if (slot) { remove(slot.dataset.list, +slot.dataset.id); return; }
+  const team = e.target.closest(".team");
+  if (team) { state.active = team.dataset.list; renderDraft(); $("search").focus(); }
+});
+$("picks").addEventListener("click", e => { const p = e.target.closest(".pick"); if (p) p.classList.toggle("open"); });
+$("search").addEventListener("input", applyFilter);
+$("search").addEventListener("keydown", e => {
+  if (e.key === "Enter") { const f = document.querySelector(".hero.first"); if (f) add(+f.dataset.id); }
+  if (e.key === "Tab") { e.preventDefault(); state.active = ORDER[(ORDER.indexOf(state.active) + 1) % ORDER.length]; renderDraft(); }
+});
+$("attr").addEventListener("change", applyFilter);
+$("role").addEventListener("change", () => { store.set("d2a.role", $("role").value); suggest(); });
+$("comfort").addEventListener("change", () => { store.set("d2a.comfort", $("comfort").value); suggest(); });
+$("resetBtn").addEventListener("click", () => { state.draft = { enemies: [], allies: [], banned: [] }; state.active = "enemies"; renderDraft(); suggest(); $("search").focus(); });
+
+$("role").value = store.get("d2a.role", "");
+fetch("/draft/config").then(r => r.json()).then(c => {
+  $("comfort").value = store.get("d2a.comfort", (c.comfort_heroes || []).join(", "));
+}).catch(() => { }).finally(loadHeroes);
+pollGame();
+$("search").focus();
+</script>
+</body>
+</html>

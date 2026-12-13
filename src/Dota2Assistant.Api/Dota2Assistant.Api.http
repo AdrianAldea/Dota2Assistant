@@ -1,7 +1,7 @@
 @host = http://localhost:5050
 
 ### Health check
-GET {{host}}/
+GET {{host}}/health
 
 ### Simulate Dota 2 during hero selection
 POST {{host}}/gsi
@@ -35,3 +35,15 @@ GET {{host}}/heroes/axe/matchups?top=10&minGames=30
 
 ### Axe: popular items per stage
 GET {{host}}/heroes/axe/items?top=8
+
+### Suggest picks against an enemy draft
+POST {{host}}/draft/suggest
+Content-Type: application/json
+
+{
+  "enemies": ["Anti-Mage", "Lion", "Pudge"],
+  "allies": ["Crystal Maiden"],
+  "banned": ["Invoker"],
+  "role": "Carry",
+  "top": 10
+}

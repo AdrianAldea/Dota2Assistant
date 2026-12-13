@@ -10,8 +10,8 @@ It reads the game through Valve's official **Game State Integration (GSI)**: Dot
 |------|------|-------|
 | 1 | GSI receiver: Minimal API that receives and logs the live game state | ✅ done |
 | 2 | Hero, matchup and item data from OpenDota, cached locally and refreshed daily | ✅ done |
-| 3 | Pick suggester (enemy picks entered manually) | ⏳ next |
-| 4 | Item suggestions based on gold and enemy heroes | |
+| 3 | Pick suggester with a draft page (enemy picks entered manually) | ✅ done |
+| 4 | Item suggestions based on gold and enemy heroes | ⏳ next |
 | 5 | Overlay window, screen recognition of enemy picks, LLM explanations | |
 
 ## Project layout
@@ -53,7 +53,7 @@ In Steam, right-click Dota 2 → **Properties** → **Launch options**, and add:
 dotnet run --project src/Dota2Assistant.Api
 ```
 
-Then start Dota 2. The console logs changes as they happen, with real names once the hero data is loaded:
+Open **http://localhost:5050** for the draft page. Then start Dota 2. The console logs changes as they happen, with real names once the hero data is loaded:
 
 ```
 Match phase: DOTA_GAMERULES_STATE_HERO_SELECTION -> DOTA_GAMERULES_STATE_GAME_IN_PROGRESS
@@ -67,7 +67,8 @@ Item gone: Magic Wand (slot3)
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/` | Health check |
+| GET | `/` | Draft page |
+| GET | `/health` | Health check |
 | POST | `/gsi` | Dota 2 posts the game state here |
 | GET | `/state` | Latest parsed state (hero, gold, items, abilities...) |
 | GET | `/state/raw` | Exactly what Dota 2 sent last, for discovering new fields (includes the auth token, local use only) |
@@ -77,6 +78,8 @@ Item gone: Magic Wand (slot3)
 | GET | `/heroes/{hero}` | One hero. `{hero}` can be `2`, `axe`, `Axe` or `npc_dota_hero_axe` |
 | GET | `/heroes/{hero}/matchups?top=10&minGames=30` | Enemies this hero does best and worst against |
 | GET | `/heroes/{hero}/items?top=8` | Most bought items per stage: start, early, mid, late |
+| POST | `/draft/suggest` | Ranked picks for a draft (see below) |
+| GET | `/draft/config` | Current scoring settings and comfort heroes |
 
 ## Hero and item data (OpenDota)
 
@@ -94,6 +97,39 @@ Settings in `appsettings.json` under `OpenDota`:
 | `CachePath` | empty | Custom cache file location |
 
 Matchup numbers come from OpenDota's high-level match data, usually a few hundred games per pair. They're a good signal but not exact, so `minGames` filters out pairs with too few games.
+
+## Draft page and pick suggestions
+
+Open **http://localhost:5050** during hero selection, for example on a second monitor or on your phone (use your PC's IP instead of localhost and change `Urls` to `http://0.0.0.0:5050`).
+
+- Click **Enemies**, **Your team** or **Bans**, then click heroes. Or type a name and press **Enter**. **Tab** switches row, and clicking a slot removes the hero.
+- Suggestions update instantly. Click one to see its win rate against each enemy.
+- **Role** filters by OpenDota roles. **Your heroes** get a small bonus, marked with ★.
+- The header shows the live game phase and your hero from Dota 2.
+- The draft, role and your heroes are remembered in the browser.
+
+How a hero is scored:
+
+```
+score = Σ over enemies (win rate vs enemy − hero's average win rate)   ← counters
+      + 0.5 × (public win rate − 50%)                                   ← strength in the patch
+      + 3% if it's one of your heroes
+```
+
+Matchups with few games are pulled toward the hero's average (`PriorGames`), so 8 wins out of 10 games doesn't beat 260 out of 400. Subtracting the hero's own average separates "good against these enemies" from "strong in general".
+
+You can set your heroes permanently in `appsettings.json`:
+
+```json
+"Draft": {
+  "ComfortHeroes": ["Axe", "Lion", "Juggernaut"],
+  "ComfortBonus": 0.03,
+  "StrengthWeight": 0.5,
+  "PriorGames": 40
+}
+```
+
+Ally synergy isn't scored yet: OpenDota doesn't offer pair data cheaply. That's a candidate for a later step.
 
 ## Testing without the game
 
