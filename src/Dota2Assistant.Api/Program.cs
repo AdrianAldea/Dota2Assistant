@@ -1,4 +1,5 @@
 using Dota2Assistant.Api.Data;
+using Dota2Assistant.Api.Detection;
 using Dota2Assistant.Api.Endpoints;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
@@ -62,6 +63,12 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 });
 
+// Step 7: automatic enemy detection (experimental, off by default)
+builder.Services.AddSingleton(builder.Configuration.GetSection(DetectionOptions.Section).Get<DetectionOptions>() ?? new());
+builder.Services.AddHttpClient("steam", http => http.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddSingleton<EnemyDetectionService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EnemyDetectionService>());
+
 var app = builder.Build();
 
 var expectedToken = app.Configuration["Gsi:AuthToken"];
@@ -78,5 +85,6 @@ app.MapDataEndpoints();
 app.MapDraftEndpoints();
 app.MapItemEndpoints();
 app.MapCoachEndpoints();
+app.MapGet("/detect/status", (EnemyDetectionService detection) => detection.Status);
 
 app.Run();

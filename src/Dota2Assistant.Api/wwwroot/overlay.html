@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dota2Assistant Overlay</title>
+<!-- Compact view for the always-on-top overlay window (see src/Dota2Assistant.Overlay).
+     Shows picks during hero selection and items during the game, using the draft saved from the main page. -->
+<style>
+  :root { --bg: rgba(12, 15, 20, .92); --line: #2a313c; --text: #e6e9ee; --muted: #8b95a3; --accent: #e8b44c; --good: #5bbf6a; --bad: #d9534f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.35 "Segoe UI", system-ui, sans-serif; overflow: hidden; user-select: none; }
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
+  header b { color: var(--accent); }
+  header .right { margin-left: auto; color: var(--muted); }
+  header .gold { color: var(--accent); font-weight: 700; }
+  main { padding: 6px 8px; }
+  .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 5px 4px; border-bottom: 1px solid rgba(255,255,255,.04); }
+  .row .n { color: var(--muted); text-align: center; font-weight: 600; }
+  .row .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .why { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .val { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--good); } .neg { color: var(--bad); }
+  .buy { color: #0e1116; background: var(--accent); border-radius: 3px; padding: 0 5px; font-size: 11px; }
+  .more { color: var(--muted); font-size: 11px; }
+  .msg { color: var(--muted); padding: 14px 6px; text-align: center; }
+  .enemies { color: var(--muted); font-size: 11px; padding: 2px 4px 6px; }
+</style>
+</head>
+<body>
+<header><b>D2A</b><span id="phase">Waiting for Dota 2…</span><span class="right" id="right"></span></header>
+<main id="main"><div class="msg">Open http://localhost:5050 to enter the draft.</div></main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+const PLAYING = ["DOTA_GAMERULES_STATE_STRATEGY_TIME", "DOTA_GAMERULES_STATE_PRE_GAME", "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"];
+const PHASES = { DOTA_GAMERULES_STATE_HERO_SELECTION: "Hero selection", DOTA_GAMERULES_STATE_STRATEGY_TIME: "Strategy time",
+  DOTA_GAMERULES_STATE_PRE_GAME: "Pre-game", DOTA_GAMERULES_STATE_GAME_IN_PROGRESS: "In game", DOTA_GAMERULES_STATE_POST_GAME: "Post-game" };
+
+async function json(url, init) { const r = await fetch(url, init); return r.ok ? r.json() : null; }
+
+async function showPicks(draft) {
+  if (!draft.enemies.length) { $("main").innerHTML = `<div class="msg">No enemy heroes yet.<br>Add them on the main page.</div>`; return; }
+  const s = await json("/draft/suggest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...draft, top: 6 }) });
+  if (!s) { $("main").innerHTML = `<div class="msg">Hero data not ready yet.</div>`; return; }
+  $("main").innerHTML = `<div class="enemies">vs ${esc(s.enemies.map(e => e.localized_name).join(", "))}</div>` +
+    s.picks.map((p, i) => `<div class="row"><span class="n">${i + 1}</span>
+      <div><div class="name">${esc(p.hero.localized_name)}${p.is_comfort ? " ★" : ""}</div><div class="why">${esc(p.reason)}</div></div>
+      <span class="val ${p.score >= 0 ? "pos" : "neg"}">${pct(p.score)}</span></div>`).join("");
+}
+
+async function showItems() {
+  const s = await json("/items/suggest?top=5");
+  if (!s) { $("main").innerHTML = `<div class="msg">Waiting for your hero…</div>`; return; }
+  $("right").innerHTML = `<span class="gold">${s.gold}</span> gold`;
+  $("main").innerHTML = s.items.map((it, i) => `<div class="row"><span class="n">${i + 1}</span>
+      <div><div class="name">${esc(it.name)}</div><div class="why">${esc(it.reasons.join(" · "))}</div></div>
+      <span class="val">${it.can_afford ? `<span class="buy">BUY</span>` : `<span class="more">need ${it.remaining_cost - s.gold}</span>`}</span></div>`).join("")
+    || `<div class="msg">No suggestions.</div>`;
+}
+
+async function tick() {
+  try {
+    const g = (await json("/state"))?.state;
+    const draft = (await json("/draft/current")) || { enemies: [], allies: [], banned: [] };
+    const phase = g?.map?.game_state;
+    $("phase").textContent = PHASES[phase] || (g ? "In menus" : "Waiting for Dota 2…");
+    $("right").textContent = "";
+    if (PLAYING.includes(phase) && g?.hero?.name) await showItems();
+    else await showPicks(draft);
+  } catch { $("phase").textContent = "API not reachable"; }
+  setTimeout(tick, 2000);
+}
+tick();
+</script>
+</body>
+</html>

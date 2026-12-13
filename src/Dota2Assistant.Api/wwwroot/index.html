@@ -317,6 +317,23 @@ async function suggest() {
   }).join("") : `<div class="empty">No heroes match the filters.</div>`;
 }
 
+// ---- Automatic detection: adopt the draft when the server detected it (step 7, experimental) ----
+let adoptedAt = null;
+async function pollDetectedDraft() {
+  try {
+    const d = await fetch("/draft/current").then(r => r.json());
+    if (d.source === "detected" && d.updated_at !== adoptedAt && state.heroes.length) {
+      adoptedAt = d.updated_at;
+      state.draft.enemies = d.enemies.map(Number).filter(id => state.byId.has(id));
+      state.draft.allies = d.allies.map(Number).filter(id => state.byId.has(id));
+      renderDraft();
+      suggest();
+    }
+  } catch { }
+  setTimeout(pollDetectedDraft, 3000);
+}
+pollDetectedDraft();
+
 // ---- Ask Claude (only on click, so it costs nothing while idle) ----
 async function askCoach(kind) {
   const box = $("coach-" + (kind === "draft" ? "picks" : "items"));

@@ -13,6 +13,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dota2Assistant.Core.Tests", "tests\Dota2Assistant.Core.Tests\Dota2Assistant.Core.Tests.csproj", "{BEACEC6E-4C13-4447-B370-7D9DE160C9CB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Dota2Assistant.Overlay", "src\Dota2Assistant.Overlay\Dota2Assistant.Overlay.csproj", "{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -59,6 +61,18 @@ Global
 		{BEACEC6E-4C13-4447-B370-7D9DE160C9CB}.Release|x64.Build.0 = Release|Any CPU
 		{BEACEC6E-4C13-4447-B370-7D9DE160C9CB}.Release|x86.ActiveCfg = Release|Any CPU
 		{BEACEC6E-4C13-4447-B370-7D9DE160C9CB}.Release|x86.Build.0 = Release|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Debug|x64.Build.0 = Debug|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Debug|x86.Build.0 = Debug|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Release|x64.ActiveCfg = Release|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Release|x64.Build.0 = Release|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Release|x86.ActiveCfg = Release|Any CPU
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -67,5 +81,6 @@ Global
 		{7149A764-ECD3-476F-B7FE-F240B9539AA5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{662BF13A-3E76-4BBB-904E-D2246C971616} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{BEACEC6E-4C13-4447-B370-7D9DE160C9CB} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{5FCA1F20-A7F2-4CB0-B12C-5E66FBDB0461} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

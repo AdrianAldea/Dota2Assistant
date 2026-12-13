@@ -13,8 +13,8 @@ It reads the game through Valve's official **Game State Integration (GSI)**: Dot
 | 3 | Pick suggester with a draft page (enemy picks entered manually) | ✅ done |
 | 4 | Item suggestions based on your hero, gold, items and the enemy heroes | ✅ done |
 | 5 | "Ask Claude" explanations of picks and items | ✅ done |
-| 6 | Always-on-top overlay window (Windows) | ⏳ next |
-| 7 | Read enemy picks from the screen instead of typing them | |
+| 6 | Always-on-top overlay window (Windows) | ✅ done |
+| 7 | Detect enemy picks automatically (experimental) | ✅ done, needs a real-match test |
 
 ## Project layout
 
@@ -86,6 +86,7 @@ Item gone: Magic Wand (slot3)
 | GET | `/coach/status` | Whether an Anthropic API key is set, and which model |
 | POST | `/coach/draft` | Claude's advice on which hero to pick (same body as `/draft/suggest`) |
 | GET | `/coach/items` | Claude's advice on what to buy, from the live game |
+| GET | `/detect/status` | What automatic enemy detection last saw (experimental) |
 | GET | `/items/suggest` | What to buy next. Uses the live game and the saved draft; override with `?hero=axe&gold=2500&time=900&owned=item_blink&enemies=Riki,Lion` |
 
 ## Hero and item data (OpenDota)
@@ -166,6 +167,53 @@ dotnet user-secrets set "Anthropic:ApiKey" "sk-ant-..." --project src/Dota2Assis
 ```
 
 Or set the `ANTHROPIC_API_KEY` environment variable. To change the model, set `Anthropic:Model` in `appsettings.json`.
+
+## Overlay (Windows)
+
+A small always-on-top window over Dota 2. It shows the top picks during hero selection and the top items during the game, switching on its own.
+
+1. In Dota 2, set **Display mode** to **Borderless window**. Nothing can draw over exclusive fullscreen.
+2. Start the API, then the overlay:
+
+```bash
+dotnet run --project src/Dota2Assistant.Api
+dotnet run --project src/Dota2Assistant.Overlay
+```
+
+It opens `/overlay.html` in a borderless Microsoft Edge app window (Edge ships with Windows, so nothing to install), puts it in the top-right corner and keeps it on top. Press Ctrl+C in its console, or close the window, to stop it.
+
+Options:
+
+| Option | Default | |
+|---|---|---|
+| `--x`, `--y` | top-right, 120 | Position in pixels |
+| `--width`, `--height` | 340, 420 | Size |
+| `--opacity` | 0.9 | 0.2 (see-through) to 1 |
+| `--click-through` | off | Clicks pass through to the game |
+| `--url` | http://localhost:5050 | API address |
+
+You can also just open http://localhost:5050/overlay.html on a second monitor or a phone.
+
+## Automatic enemy detection (experimental)
+
+Instead of typing the enemy heroes, the API can fill them in for you:
+
+1. When you join a match, Dota writes the game server's id to `game/dota/server_log.txt`.
+2. The API sends that id to Valve's realtime match stats (Steam Web API), which list every player's hero and team.
+3. Heroes on the other team become your enemies, heroes on yours your allies. The draft page and the overlay update on their own.
+
+It uses only a file Dota writes and an official Steam API; nothing reads or touches the game's memory.
+
+**Experimental:** Valve doesn't document this API for public matches, so it hasn't been checked against a real match yet. The parser is deliberately lenient, and `/detect/status` shows the server id, the result, and the start of Valve's raw response, so it can be adjusted quickly. It doesn't work in local bot games, which have no server. Typing heroes on the page always works.
+
+To try it, get a Steam Web API key at https://steamcommunity.com/dev/apikey and set:
+
+```bash
+dotnet user-secrets set "Detection:Enabled" "true" --project src/Dota2Assistant.Api
+dotnet user-secrets set "Detection:SteamApiKey" "YOUR_KEY" --project src/Dota2Assistant.Api
+```
+
+If Dota isn't in the default Steam folder, also set `Detection:DotaPath` to the folder that contains `game`.
 
 ## Testing without the game
 
