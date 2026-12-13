@@ -1,5 +1,6 @@
 using Dota2Assistant.Api.Data;
 using Dota2Assistant.Api.Endpoints;
+using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Gsi;
@@ -44,6 +45,15 @@ builder.Services.AddSingleton<CurrentDraft>();
 // Step 4: item suggestions
 builder.Services.AddSingleton<ItemSuggester>();
 
+// Step 5: Claude explanations (optional, needs an Anthropic API key)
+var claudeOptions = builder.Configuration.GetSection(ClaudeOptions.Section).Get<ClaudeOptions>() ?? new();
+if (string.IsNullOrWhiteSpace(claudeOptions.ApiKey))
+    claudeOptions.ApiKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+builder.Services.AddSingleton(claudeOptions);
+builder.Services.AddSingleton(new ClaudeClient(
+    new HttpClient { BaseAddress = new Uri(claudeOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(30) },
+    claudeOptions));
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = GsiJson.Options.PropertyNamingPolicy;
@@ -67,5 +77,6 @@ app.MapGsiEndpoints(expectedToken);
 app.MapDataEndpoints();
 app.MapDraftEndpoints();
 app.MapItemEndpoints();
+app.MapCoachEndpoints();
 
 app.Run();

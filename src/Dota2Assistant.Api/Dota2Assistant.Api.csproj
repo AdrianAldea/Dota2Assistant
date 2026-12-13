@@ -8,6 +8,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Keeps the Anthropic API key out of the repo: dotnet user-secrets set "Anthropic:ApiKey" "..." -->
+    <UserSecretsId>dota2assistant-api</UserSecretsId>
   </PropertyGroup>
 
 </Project>

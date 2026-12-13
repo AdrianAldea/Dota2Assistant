@@ -88,6 +88,13 @@
   .item .reason .vs { color: #d8a0a0; }
   .cost { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
   .cost small { display: block; color: var(--muted); font-size: 11px; }
+  .coach { margin: 0 0 12px; }
+  .coach button { width: 100%; background: #2a2340; border-color: #4a3d73; }
+  .coach button:hover { border-color: #7a66b8; }
+  .coach button:disabled { opacity: .6; cursor: wait; }
+  .coach .answer { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: #1e1a2c; border: 1px solid #3a3058; line-height: 1.5; }
+  .coach .answer.err { background: #2c1a1a; border-color: #5a3030; color: #e5b3b3; }
+  .coach .answer small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
   .buy { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; color: #0e1116; background: var(--accent); border-radius: 4px; padding: 0 6px; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
 </style>
@@ -139,9 +146,11 @@
       </label>
     </div>
     <div id="unknown" class="warn-box"></div>
+    <div class="coach" id="coach-picks"><button data-coach="draft">Ask Claude which to pick</button></div>
     <div id="picks"><div class="empty">Add enemy heroes to get suggestions.</div></div>
     </div>
     <div class="panel" id="panel-items">
+      <div class="coach" id="coach-items"><button data-coach="items">Ask Claude what to buy</button></div>
       <div id="items"><div class="empty">Waiting for your hero from Dota 2…</div></div>
     </div>
   </section>
@@ -307,6 +316,32 @@ async function suggest() {
     </div>`;
   }).join("") : `<div class="empty">No heroes match the filters.</div>`;
 }
+
+// ---- Ask Claude (only on click, so it costs nothing while idle) ----
+async function askCoach(kind) {
+  const box = $("coach-" + (kind === "draft" ? "picks" : "items"));
+  const btn = box.querySelector("button");
+  box.querySelector(".answer")?.remove();
+  btn.disabled = true; const label = btn.textContent; btn.textContent = "Thinking…";
+  try {
+    let res;
+    if (kind === "draft") {
+      const d = state.draft;
+      res = await fetch("/coach/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        enemies: d.enemies.map(String), allies: d.allies.map(String), banned: d.banned.map(String),
+        comfort_heroes: $("comfort").value.split(",").map(s => s.trim()).filter(Boolean), role: $("role").value || null }) });
+    } else {
+      res = await fetch("/coach/items");
+    }
+    const body = await res.json().catch(() => ({}));
+    const div = document.createElement("div");
+    div.className = "answer" + (res.ok ? "" : " err");
+    div.textContent = res.ok ? body.text : (body.detail || body.message || `Request failed (${res.status})`);
+    if (res.ok) { const s = document.createElement("small"); s.textContent = `${body.model}${body.cached ? " · cached" : ""}`; div.append(s); }
+    box.append(div);
+  } finally { btn.disabled = false; btn.textContent = label; }
+}
+document.querySelectorAll("[data-coach]").forEach(b => b.addEventListener("click", () => askCoach(b.dataset.coach)));
 
 // ---- Items tab ----
 function showTab(name) {

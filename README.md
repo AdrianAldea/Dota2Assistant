@@ -12,7 +12,9 @@ It reads the game through Valve's official **Game State Integration (GSI)**: Dot
 | 2 | Hero, matchup and item data from OpenDota, cached locally and refreshed daily | ✅ done |
 | 3 | Pick suggester with a draft page (enemy picks entered manually) | ✅ done |
 | 4 | Item suggestions based on your hero, gold, items and the enemy heroes | ✅ done |
-| 5 | Overlay window, screen recognition of enemy picks, LLM explanations | ⏳ next |
+| 5 | "Ask Claude" explanations of picks and items | ✅ done |
+| 6 | Always-on-top overlay window (Windows) | ⏳ next |
+| 7 | Read enemy picks from the screen instead of typing them | |
 
 ## Project layout
 
@@ -81,6 +83,9 @@ Item gone: Magic Wand (slot3)
 | POST | `/draft/suggest` | Ranked picks for a draft (see below) |
 | GET | `/draft/config` | Current scoring settings and comfort heroes |
 | GET/PUT | `/draft/current` | The draft entered on the page (used for counter items) |
+| GET | `/coach/status` | Whether an Anthropic API key is set, and which model |
+| POST | `/coach/draft` | Claude's advice on which hero to pick (same body as `/draft/suggest`) |
+| GET | `/coach/items` | Claude's advice on what to buy, from the live game |
 | GET | `/items/suggest` | What to buy next. Uses the live game and the saved draft; override with `?hero=axe&gold=2500&time=900&owned=item_blink&enemies=Riki,Lion` |
 
 ## Hero and item data (OpenDota)
@@ -145,6 +150,22 @@ Each suggestion combines two things:
 Items you have, and the parts they were built from, are never suggested. Plain components like Ogre Axe only show before the horn. The cost shown is what's left after the components you already hold, and **BUY NOW** means you have the gold.
 
 The threat list covers 68 heroes. Heroes not listed simply add no counters, so add them to `EnemyThreats.cs` as you find gaps.
+
+## Ask Claude (optional)
+
+The **Ask Claude** buttons on the Picks and Items tabs turn the suggestions into a short tip, like *"Pick Necrophos: his heal-blocking ult and sustain punish Anti-Mage and Medusa."*
+
+- Our own code still calculates everything. Claude gets only those numbers and is told not to invent statistics.
+- It only runs when you click, and asking the same question again comes from a cache, so the cost is tiny. Haiku is the default model.
+- It's optional: without a key the rest of the app works the same.
+
+To enable it, get an API key from the [Claude Console](https://platform.claude.com/) and store it outside the repo:
+
+```bash
+dotnet user-secrets set "Anthropic:ApiKey" "sk-ant-..." --project src/Dota2Assistant.Api
+```
+
+Or set the `ANTHROPIC_API_KEY` environment variable. To change the model, set `Anthropic:Model` in `appsettings.json`.
 
 ## Testing without the game
 
