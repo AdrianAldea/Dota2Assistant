@@ -21,9 +21,10 @@ It reads the game through Valve's official **Game State Integration (GSI)**: Dot
 ```
 gsi/                                   Dota 2 config file (copy into the game folder)
 samples/                               Example GSI payloads for testing without the game
-src/Dota2Assistant.Api                 Minimal API that receives GSI (http://localhost:5050)
-src/Dota2Assistant.Core                GSI models, state store, change detection,
-                                       OpenDota client, hero/item data cache
+src/Dota2Assistant.Api                 Minimal API (http://localhost:5050), draft page and overlay page
+src/Dota2Assistant.Core                GSI models, OpenDota data, pick and item suggesters,
+                                       Claude coach, enemy detection
+src/Dota2Assistant.Overlay             Windows launcher for the always-on-top overlay
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
