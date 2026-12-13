@@ -1,0 +1,22 @@
+@host = http://localhost:5050
+
+### Health check
+GET {{host}}/
+
+### Simulate Dota 2 during hero selection
+POST {{host}}/gsi
+Content-Type: application/json
+
+< ../../samples/hero-selection.json
+
+### Simulate Dota 2 in game (Axe, level 10)
+POST {{host}}/gsi
+Content-Type: application/json
+
+< ../../samples/in-game.json
+
+### Latest parsed state
+GET {{host}}/state
+
+### Latest raw payload from Dota 2
+GET {{host}}/state/raw

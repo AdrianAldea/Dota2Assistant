@@ -1,0 +1,50 @@
+{
+  "provider": { "name": "Dota 2", "appid": 570, "version": 47, "timestamp": 1765640000 },
+  "map": {
+    "name": "start",
+    "matchid": "8123456789",
+    "game_time": 612,
+    "clock_time": 520,
+    "daytime": true,
+    "nightstalker_night": false,
+    "game_state": "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS",
+    "paused": false,
+    "win_team": "none"
+  },
+  "player": {
+    "steamid": "76561198000000000",
+    "name": "Adrian",
+    "activity": "playing",
+    "kills": 3, "deaths": 1, "assists": 4,
+    "last_hits": 74, "denies": 9,
+    "team_name": "radiant",
+    "gold": 1845, "gold_reliable": 410, "gold_unreliable": 1435,
+    "gpm": 512, "xpm": 588
+  },
+  "hero": {
+    "id": 2, "name": "npc_dota_hero_axe", "level": 10, "alive": true,
+    "respawn_seconds": 0, "buyback_cost": 640,
+    "health": 1320, "max_health": 1650, "health_percent": 80,
+    "mana": 310, "max_mana": 520, "mana_percent": 59,
+    "silenced": false, "stunned": false, "disarmed": false, "hexed": false,
+    "aghanims_scepter": false, "aghanims_shard": false
+  },
+  "abilities": {
+    "ability0": { "name": "axe_berserkers_call", "level": 4, "can_cast": true, "passive": false, "ability_active": true, "cooldown": 0, "ultimate": false },
+    "ability1": { "name": "axe_battle_hunger", "level": 1, "can_cast": true, "passive": false, "ability_active": true, "cooldown": 0, "ultimate": false },
+    "ability2": { "name": "axe_counter_helix", "level": 3, "can_cast": false, "passive": true, "ability_active": true, "cooldown": 0, "ultimate": false },
+    "ability3": { "name": "axe_culling_blade", "level": 2, "can_cast": true, "passive": false, "ability_active": true, "cooldown": 0, "ultimate": true }
+  },
+  "items": {
+    "slot0": { "name": "item_blink", "purchaser": 0, "can_cast": true, "cooldown": 0, "passive": false },
+    "slot1": { "name": "item_phase_boots", "purchaser": 0, "can_cast": true, "cooldown": 0, "passive": false },
+    "slot2": { "name": "item_vanguard", "purchaser": 0, "passive": true },
+    "slot3": { "name": "item_magic_wand", "purchaser": 0, "can_cast": true, "cooldown": 0, "passive": false, "charges": 12 },
+    "slot4": { "name": "empty" },
+    "slot5": { "name": "empty" },
+    "stash0": { "name": "empty" },
+    "teleport0": { "name": "item_tpscroll", "purchaser": 0, "can_cast": true, "cooldown": 0, "passive": false, "charges": 1 },
+    "neutral0": { "name": "empty" }
+  },
+  "auth": { "token": "dota2assistant-local-token" }
+}
