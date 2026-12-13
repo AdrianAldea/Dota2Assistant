@@ -1,0 +1,16 @@
+<Project>
+
+  <!--
+    This repository uses SHA-256 git object hashes (64-character commit IDs).
+    The .NET SDK's built-in SourceLink and git queries only understand SHA-1
+    (40-character) hashes, so they fail the build with errors such as
+    "SourceRoot.RevisionId ... is not a valid commit hash" or
+    "Unsupported repository extension 'objectformat'".
+    Turning them off only removes the commit ID from the build metadata.
+  -->
+  <PropertyGroup>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+
+</Project>
