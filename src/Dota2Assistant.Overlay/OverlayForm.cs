@@ -16,7 +16,8 @@ internal sealed class OverlayForm : Form
     static readonly Color Bg = Color.FromArgb(12, 15, 20), Bar = Color.FromArgb(24, 29, 37),
         Muted = Color.FromArgb(139, 149, 163), Accent = Color.FromArgb(232, 180, 76);
 
-    OverlaySettings settings;
+    // Initialized here because the base Form constructor already reads CreateParams, before our constructor body runs.
+    OverlaySettings settings = new();
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Bg };
     readonly Panel bar = new() { Dock = DockStyle.Top, Height = 18, BackColor = Bar, Cursor = Cursors.SizeAll };
     readonly Label barText = new() { Dock = DockStyle.Fill, ForeColor = Muted, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 7.5f), Padding = new Padding(4, 0, 0, 0), Cursor = Cursors.SizeAll };
@@ -221,6 +222,7 @@ internal sealed class OverlayForm : Form
 
     void UpdateOpacityChecks()
     {
+        if (opacityMenu is null) return; // the window handle can exist before the tray menu is built
         foreach (ToolStripMenuItem item in opacityMenu.DropDownItems)
             item.Checked = Math.Abs((double)item.Tag! - settings.Opacity) < 0.01;
     }
