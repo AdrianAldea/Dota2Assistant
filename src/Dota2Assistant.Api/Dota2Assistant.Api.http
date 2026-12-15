@@ -59,3 +59,18 @@ GET {{host}}/items/suggest
 
 ### Item suggestions without the game
 GET {{host}}/items/suggest?hero=axe&gold=2600&time=720&owned=item_blink,item_phase_boots,item_ogre_axe&enemies=Riki,Lion,Phantom Assassin&top=8
+
+### Which AI the coach uses (Ollama or Claude)
+GET {{host}}/coach/status
+
+### Game plan for a hero against a draft (needs Ollama running, or Claude set up)
+POST {{host}}/coach/plan
+Content-Type: application/json
+
+{ "hero": "Monkey King", "enemies": ["Shadow Fiend", "Lion", "Riki"], "allies": ["Axe"] }
+
+### Game plan from the live game and the saved draft (what the overlay asks)
+POST {{host}}/coach/plan
+Content-Type: application/json
+
+{}

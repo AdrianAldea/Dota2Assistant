@@ -25,6 +25,8 @@
   .msg { color: var(--muted); padding: 14px 6px; text-align: center; }
   a { color: var(--accent); }
   .open { display: inline-block; margin-top: 10px; padding: 5px 14px; border-radius: 4px; background: var(--accent); color: #0e1116; font-weight: 700; text-decoration: none; }
+  .plan .sec { padding: 3px 4px; }
+  .plan .sec b { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-right: 4px; }
   .enemies { color: var(--muted); font-size: 11px; padding: 2px 4px 6px; }
 </style>
 </head>
@@ -61,6 +63,26 @@ async function showItems() {
     || `<div class="msg">No suggestions.</div>`;
 }
 
+// Game plan during strategy time and pre-game. Asked once per hero and draft; the server caches the answer.
+const plan = { key: null, html: null, busy: false };
+async function showPlan(hero, draft) {
+  const key = hero + "|" + draft.enemies.join(",") + "|" + draft.allies.join(",");
+  if (!draft.enemies.length) { $("main").innerHTML = `<div class="msg">Add enemy heroes to get a game plan.<br><a class="open" href="/" target="_blank">Add heroes</a></div>`; return; }
+  if (plan.key !== key && !plan.busy) {
+    plan.key = key; plan.html = null; plan.busy = true;
+    fetch("/coach/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+      .then(async r => {
+        const b = await r.json().catch(() => ({}));
+        plan.html = r.ok
+          ? `<div class="plan">${b.sections.map(s => `<div class="sec">${s.label ? `<b>${esc(s.label)}</b>` : ""}${esc(s.text)}</div>`).join("")}</div>`
+          : `<div class="msg">${esc(b.detail || b.message || "Game plan not available.")}</div>`;
+      })
+      .catch(() => { plan.html = `<div class="msg">Game plan not available.</div>`; })
+      .finally(() => { plan.busy = false; });
+  }
+  $("main").innerHTML = plan.html || `<div class="msg">Writing your game plan…</div>`;
+}
+
 async function tick() {
   try {
     const s = await json("/state");
@@ -70,7 +92,9 @@ async function tick() {
     const phase = g?.map?.game_state;
     $("phase").textContent = PHASES[phase] || (g ? "In menus" : "Waiting for Dota 2…");
     $("right").textContent = "";
-    if (PLAYING.includes(phase) && g?.hero?.name) await showItems();
+    const planning = ["DOTA_GAMERULES_STATE_STRATEGY_TIME", "DOTA_GAMERULES_STATE_PRE_GAME"].includes(phase);
+    if (planning && g?.hero?.name) await showPlan(g.hero.name, draft);
+    else if (PLAYING.includes(phase) && g?.hero?.name) await showItems();
     else await showPicks(draft);
   } catch { $("phase").textContent = "API not reachable"; }
   setTimeout(tick, 2000);

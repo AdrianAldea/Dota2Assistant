@@ -44,7 +44,8 @@ public class CoachTests
 
         using var body = JsonDocument.Parse(handler.Body!);
         Assert.Equal("claude-haiku-5-5", body.RootElement.GetProperty("model").GetString());
-        Assert.Equal(300, body.RootElement.GetProperty("max_tokens").GetInt32());
+        Assert.Equal(1500, body.RootElement.GetProperty("max_tokens").GetInt32());
+        Assert.Equal("low", body.RootElement.GetProperty("output_config").GetProperty("effort").GetString());
         Assert.Equal("system prompt", body.RootElement.GetProperty("system").GetString());
         Assert.Equal("user", body.RootElement.GetProperty("messages")[0].GetProperty("role").GetString());
     }
@@ -57,6 +58,28 @@ public class CoachTests
         var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.AskAsync("s", "p", CancellationToken.None));
 
         Assert.Contains("429", ex.Message);
+    }
+
+    [Fact]
+    public async Task Smart_call_uses_the_plan_model_and_skips_thinking_blocks()
+    {
+        var (client, handler) = Client(HttpStatusCode.OK,
+            """{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Lane: stay safe."}],"stop_reason":"end_turn"}""");
+
+        var text = await client.AskAsync("s", "p", CancellationToken.None, client.Smart);
+
+        Assert.Equal("Lane: stay safe.", text);
+        using var body = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("claude-sonnet-5-5", body.RootElement.GetProperty("model").GetString());
+        Assert.Equal("medium", body.RootElement.GetProperty("output_config").GetProperty("effort").GetString());
+    }
+
+    [Fact]
+    public async Task Refusals_become_http_request_exceptions()
+    {
+        var (client, _) = Client(HttpStatusCode.OK, """{"content":[],"stop_reason":"refusal"}""");
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.AskAsync("s", "p", CancellationToken.None));
     }
 
     [Fact]

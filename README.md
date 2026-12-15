@@ -6,7 +6,7 @@ A real-time Dota 2 assistant that runs on your Windows PC. It tells you **which 
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Overlay:** a small always-on-top window over the game, with hotkeys and a tray icon.
 - **Automatic heroes:** the overlay recognizes the heroes at the top of the Dota screen, during hero selection and in the game, and fills in your enemies and allies.
-- **Ask Claude (optional):** turns the suggestions into a short, readable tip.
+- **AI coach (free, runs on your PC):** a local AI model writes a **game plan** for your draft (lane, power spikes, when to fight, who to focus) and turns the suggestions into short tips. Claude can be used instead with an API key.
 
 ### Is it allowed?
 
@@ -24,10 +24,10 @@ It reads the game only through Valve's official **Game State Integration (GSI)**
 5. [Set Dota 2 to borderless window](#step-5-set-dota-2-to-borderless-window)
 6. [Start the assistant and download hero data](#step-6-start-the-assistant-and-download-hero-data)
 7. [Build the overlay](#step-7-build-the-overlay)
-8. [Optional: your heroes and Ask Claude](#step-8-optional-your-heroes-and-ask-claude)
+8. [Optional: your heroes and the AI coach](#step-8-optional-your-heroes-and-the-ai-coach)
 
 **Part 2: Use it in every match**
-- [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [In the game](#in-the-game-what-to-buy) · [After the game](#after-the-game)
+- [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [After the game](#after-the-game)
 
 **Part 3: Reference**
 - [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
@@ -142,7 +142,7 @@ The first time the overlay sees Dota 2 in a match, it downloads the hero portrai
 
 You can also run the overlay without building the .exe: `dotnet run --project src/Dota2Assistant.Overlay`.
 
-## Step 8: Optional: your heroes and Ask Claude
+## Step 8: Optional: your heroes and the AI coach
 
 **Your heroes.** Heroes you play well get a small bonus in pick suggestions and a ★. Type them in the **Your heroes** box on the draft page (for example `Axe, Lion, Juggernaut`); your browser remembers them. To make them the default everywhere, including the overlay, set them in `src/Dota2Assistant.Api/appsettings.json`:
 
@@ -152,15 +152,29 @@ You can also run the overlay without building the .exe: `dotnet run --project sr
 }
 ```
 
-**Ask Claude.** The **Ask Claude** buttons turn the suggestions into a 2–4 sentence tip, for example: *"Pick Necrophos: his heal-blocking ult and sustain punish Anti-Mage and Medusa."* The assistant still calculates everything itself; Claude only gets those numbers and is told not to invent statistics. It runs only when you click, and asking the same thing again is answered from a cache, so the cost is very small. The default model is Claude Haiku.
+**The AI coach.** The coach writes a **game plan** before the game starts and turns the suggestions into short tips (the **Ask the coach** buttons). The assistant still calculates everything itself: the coach gets those facts (heroes, matchup numbers, enemy threats, item suggestions) and is told not to invent statistics.
 
-To turn it on, get an API key from the [Claude Console](https://platform.claude.com/) and store it outside the repository:
+By default it uses a **free AI model that runs on your own PC** through [Ollama](https://ollama.com/). Nothing is sent to the internet and nothing costs money. It needs a graphics card with about 6 GB of video memory or more, and about 5 GB of disk space.
+
+1. Install Ollama from **https://ollama.com/download** (skip this if you have it: run `ollama --version` in PowerShell to check).
+2. Download the model once (about 5 GB):
+
+   ```powershell
+   ollama pull qwen3:8b
+   ```
+
+3. That's it. Ollama starts with Windows and runs in the system tray. The first question after a restart takes a few seconds longer while the model loads into video memory; it then stays loaded for 30 minutes (`Ollama:KeepAlive`).
+
+To check it works, open http://localhost:5050/coach/status: it shows the provider and model.
+
+**Using Claude instead (optional, paid).** Claude gives better answers but needs an API key and costs a little per question. Get a key from the [Claude Console](https://platform.claude.com/), store it outside the repository, and switch the provider:
 
 ```powershell
 dotnet user-secrets set "Anthropic:ApiKey" "sk-ant-..." --project src/Dota2Assistant.Api
+dotnet user-secrets set "Coach:Provider" "Claude" --project src/Dota2Assistant.Api
 ```
 
-Or set the `ANTHROPIC_API_KEY` environment variable. Restart the assistant afterwards. User secrets are read when you start the assistant with `dotnet run` as in step 6.
+Or set the `ANTHROPIC_API_KEY` environment variable and change `Coach:Provider` to `Claude` in `appsettings.json`. Restart the assistant afterwards. Claude uses Haiku for quick tips and Sonnet for the game plan. Same questions are answered from a cache, so asking again costs nothing.
 
 Setup is done.
 
@@ -197,7 +211,24 @@ When the match is found, the assistant clears the heroes of your last match by i
    - a reason, like *"good vs Anti-Mage (+13.2%), Medusa (+11.4%); weak vs Invoker (−2.9%)"*;
    - click a suggestion to see its win rate against each enemy.
 5. Narrow them down with **Role** (Carry, Support...) and **Your heroes**.
-6. Optional: click **Ask Claude which to pick** for a short recommendation.
+6. Optional: click **Ask the coach which to pick** for a short recommendation.
+
+## After the picks: your game plan
+
+When all heroes are in, the assistant can write a short game plan for **your hero against this draft**, in five parts:
+
+- **Lane:** who you will likely face and how to play the matchup;
+- **Power spikes:** the levels and items that make you, and the enemies, strong;
+- **When to fight:** when to group up and when to avoid fights;
+- **Focus:** which enemy to kill or disable first, and why;
+- **Watch out:** the enemy hero or combo most likely to kill you, and what to do about it.
+
+You get it in two places:
+
+- **Overlay:** during strategy time and pre-game it shows the plan by itself, then switches to items when the horn sounds.
+- **Draft page:** the **Game plan** tab (it opens by itself at strategy time). **Your hero** is taken from Dota 2; before you have picked, choose it from the list. Click **Get game plan**.
+
+The plan uses the enemies and teammates from the draft, so enter them first (or let the overlay recognize them). A local model needs 10 to 30 seconds to write it, Claude a bit less.
 
 The overlay shows the top 6 picks for the same draft.
 
@@ -215,7 +246,7 @@ When the game starts, the draft page switches to the **Items** tab and the overl
    - what each costs **after the components you already have**;
    - **BUY NOW** / **BUY** if you can afford it, otherwise how much gold you still need.
 3. Items you already have, and the parts they're built from, are never suggested.
-4. Optional: click **Ask Claude what to buy** on the draft page for a short tip.
+4. Optional: click **Ask the coach what to buy** on the draft page for a short tip.
 
 While you play:
 
@@ -333,9 +364,19 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `Draft:ComfortBonus` | `0.03` | Bonus for your heroes (+3%). |
 | `Draft:StrengthWeight` | `0.5` | How much patch strength counts compared to counters. |
 | `Draft:PriorGames` | `40` | How much to distrust matchups with few games. |
-| `Anthropic:ApiKey` | empty | Turns on Ask Claude. Use user-secrets or `ANTHROPIC_API_KEY`. |
-| `Anthropic:Model` | `claude-haiku-5-5` | Claude model. |
-| `Anthropic:MaxTokens` | `300` | Maximum answer length. |
+| `Coach:Provider` | `Ollama` | Which AI the coach uses: `Ollama` (free, local) or `Claude` (needs an API key). |
+| `Ollama:BaseUrl` | `http://localhost:11434/` | Where Ollama runs. |
+| `Ollama:Model` | `qwen3:8b` | Local model for tips. Download it with `ollama pull`. |
+| `Ollama:PlanModel` | empty | Local model for the game plan. Empty = same as `Ollama:Model`. With 16 GB or more of video memory you can try `qwen3:14b`. |
+| `Ollama:MaxTokens` / `PlanMaxTokens` | `400` / `900` | Maximum answer length. |
+| `Ollama:Think` | `false` | Let the model think first. Better answers, several times slower. |
+| `Ollama:KeepAlive` | `30m` | How long the model stays in video memory after a question. |
+| `Anthropic:ApiKey` | empty | Claude API key. Use user-secrets or `ANTHROPIC_API_KEY`. |
+| `Anthropic:Model` | `claude-haiku-5-5` | Claude model for quick tips. |
+| `Anthropic:MaxTokens` | `1500` | Maximum answer length, including the model's thinking. |
+| `Anthropic:Effort` | `low` | How hard Claude thinks for quick tips: `low`, `medium` or `high`. |
+| `Anthropic:PlanModel` | `claude-sonnet-5-5` | Claude model for the game plan. |
+| `Anthropic:PlanMaxTokens` / `PlanEffort` | `4000` / `medium` | Room and effort for the game plan. |
 | `Detection:Enabled` | `false` | Turns on automatic enemy detection. |
 | `Detection:SteamApiKey` | empty | Steam Web API key for detection. |
 | `Detection:DotaPath` | `C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta` | Dota install folder. |
@@ -348,7 +389,8 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 ```
 Dota 2 ──(GSI: your hero, gold, items, game phase)──► Dota2Assistant.Api ◄── OpenDota (hero stats, matchups,
                                                           │                   item builds; cached daily)
-server_log.txt + Steam realtime stats ──(enemies)────────►│◄── Claude API (only when you click Ask Claude)
+server_log.txt + Steam realtime stats ──(enemies)────────►│◄── AI coach: Ollama on your PC, or Claude API
+                                                          │    (game plan and tips, cached)
 overlay: hero bar on screen ──(all ten heroes)───────────►│
                                                           │
                               draft page (/)  ◄───────────┼───────────►  overlay (/overlay.html)
@@ -395,9 +437,10 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET/PUT | `/draft/current` | The current draft (saved by the page or by detection) |
 | GET | `/draft/config` | Scoring settings and comfort heroes |
 | GET | `/items/suggest` | What to buy next, from the live game and the saved draft. Override with `?hero=axe&gold=2500&time=900&owned=item_blink&enemies=Riki,Lion` |
-| GET | `/coach/status` | Whether Ask Claude is set up |
-| POST | `/coach/draft` | Claude's pick advice (same body as `/draft/suggest`) |
-| GET | `/coach/items` | Claude's item advice for the live game |
+| GET | `/coach/status` | Which AI the coach uses (Ollama or Claude) and whether it is set up |
+| POST | `/coach/draft` | The coach's pick advice (same body as `/draft/suggest`) |
+| GET | `/coach/items` | The coach's item advice for the live game |
+| POST | `/coach/plan` | Game plan. Body `{"hero":"Monkey King","enemies":["Shadow Fiend"],"allies":[]}`; leave fields out to use your hero from Dota 2 and the saved draft |
 | GET | `/detect/status` | What automatic enemy detection last saw |
 
 ---
@@ -423,7 +466,10 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | The overlay window doesn't show over the game | Set Dota's display mode to **Borderless window**. Press **Ctrl+Alt+O** in case it's hidden. |
 | I can't click or move the overlay | Click-through is on (the bar on top is gold). Press **Ctrl+Alt+C** or use the tray menu. |
 | The overlay is off screen | Right-click the tray icon → **Reset position and size**, or start it with `--reset`. |
-| **Ask Claude** shows an error | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
+| The coach says **Ollama is not reachable** | Start Ollama from the Start menu (it then sits in the system tray) and try again. |
+| The coach says **the model is not downloaded yet** | Run the `ollama pull ...` command from the message. |
+| The game plan takes very long | The first question loads the model into video memory. If it stays slow, run `ollama ps`: the **PROCESSOR** column should say `100% GPU`. |
+| The coach shows an error with Claude | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
 | The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), at least one hero must be picked, and the overlay must not cover the heroes at the top. During hero selection it also needs Dota's game data: the header of the draft page must not say **No game detected**. Check **Recognize heroes on screen** in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
 | `dotnet` is not recognized | Install the .NET 10 SDK (step 1) and open a new PowerShell window. |
 | Automatic detection finds nothing | Open http://localhost:5050/detect/status. It says what step it's stuck on and shows Valve's response. It doesn't work in bot games. |
@@ -448,12 +494,12 @@ samples/                               Example game states for testing without t
 src/Dota2Assistant.Api                 The assistant: Minimal API (http://localhost:5050),
                                        draft page (wwwroot/index.html), overlay page (wwwroot/overlay.html)
 src/Dota2Assistant.Core                Game state models, OpenDota data and cache, pick and item suggesters,
-                                       Claude coach, enemy detection
+                                       AI coach (Ollama or Claude), enemy detection
 src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForms + WebView2, tray icon, hotkeys)
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model.
 
 ## License
 
