@@ -77,7 +77,11 @@ if (string.IsNullOrWhiteSpace(expectedToken))
 
 // The draft page lives in wwwroot/index.html and is served at /.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// no-cache = check for a newer copy on every load, so the browser and the overlay never show an old page after an update.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 app.MapGet("/health", () => Results.Ok(new { service = "Dota2Assistant", status = "running" }));
 app.MapGsiEndpoints(expectedToken);
