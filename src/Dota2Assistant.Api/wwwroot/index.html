@@ -198,11 +198,12 @@ async function loadHeroes() {
   const saved = store.get("d2a.draft", null);
   if (saved) for (const k of ORDER) state.draft[k] = (saved[k] || []).filter(id => state.byId.has(id));
 
-  // Heroes detected while this page was closed win over the draft it remembers.
+  // The assistant's draft (detected, or entered on another device or tab) wins over the one this browser remembers,
+  // which may be from an earlier match. The remembered one is only used after the assistant restarted.
   const server = await fetch("/draft/current").then(r => r.json()).catch(() => null);
-  if (server?.source === "detected") {
-    state.draft.enemies = server.enemies.map(Number).filter(id => state.byId.has(id));
-    state.draft.allies = server.allies.map(Number).filter(id => state.byId.has(id));
+  if (server && (server.source !== "page" || ORDER.some(k => server[k]?.length))) {
+    for (const k of ORDER) state.draft[k] = (server[k] || []).map(Number).filter(id => state.byId.has(id));
+    adoptedAt = server.updated_at;
   }
 
   renderGrid();
@@ -329,10 +330,11 @@ let adoptedAt = null;
 async function pollDetectedDraft() {
   try {
     const d = await fetch("/draft/current").then(r => r.json());
-    if (d.source === "detected" && d.updated_at !== adoptedAt && state.heroes.length) {
+    // "detected" = heroes recognized automatically, "new-match" = cleared because a new match started.
+    if (d.source !== "page" && d.updated_at !== adoptedAt && state.heroes.length) {
       adoptedAt = d.updated_at;
-      state.draft.enemies = d.enemies.map(Number).filter(id => state.byId.has(id));
-      state.draft.allies = d.allies.map(Number).filter(id => state.byId.has(id));
+      for (const k of ORDER) state.draft[k] = (d[k] || []).map(Number).filter(id => state.byId.has(id));
+      if (d.source === "new-match") state.active = "enemies";
       renderDraft();
       suggest();
     }
@@ -409,8 +411,11 @@ let lastPhase = null;
 async function pollGame() {
   try {
     const r = await fetch("/state");
-    if (r.ok) {
-      const { state: g } = await r.json();
+    const body = r.ok ? await r.json() : null;
+    // No update for 2 minutes means Dota 2 was closed (it sends at least every 30 seconds).
+    if (body && body.age_seconds > 120) { $("gamePill").className = "pill"; $("gamePill").textContent = "No game detected"; lastPhase = null; }
+    else if (body) {
+      const { state: g } = body;
       const phase = PHASES[g.map?.game_state] || "In menus";
       const hero = g.hero?.name ? state.heroes.find(h => h.name === g.hero.name)?.localized_name : null;
       $("gamePill").className = "pill ok";

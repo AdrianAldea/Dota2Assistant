@@ -58,6 +58,8 @@ public sealed class EnemyDetectionService(
         "DOTA_GAMERULES_STATE_PRE_GAME", "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS",
     ];
 
+    private string? _lastApplied;
+
     public DetectionStatus Status { get; private set; } = new(false, null, "Disabled. Set Detection:Enabled to true.", null, [], [], null);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -137,11 +139,12 @@ public sealed class EnemyDetectionService(
         var enemies = players.Where(p => p.Team != myTeam).Select(p => p.HeroId).ToList();
         var allies = players.Where(p => p.Team == myTeam && p.HeroId != myHeroId).Select(p => p.HeroId).ToList();
 
-        var current = draft.State;
-        var changed = !enemies.Select(Id).SequenceEqual(current.Enemies) || !allies.Select(Id).SequenceEqual(current.Allies);
-        if (changed && enemies.Count > 0)
+        // Only save what's new since the last check, so a correction made on the draft page isn't undone every few seconds.
+        var detected = string.Join(",", enemies.Concat([-1]).Concat(allies));
+        if (detected != _lastApplied && enemies.Count > 0)
         {
-            draft.Set(current with { Enemies = enemies.Select(Id).ToList(), Allies = allies.Select(Id).ToList(), Source = "detected" });
+            _lastApplied = detected;
+            draft.Set(draft.State with { Enemies = enemies.Select(Id).ToList(), Allies = allies.Select(Id).ToList(), Source = "detected" });
             log.LogInformation("Detected enemies: {Enemies}", string.Join(", ", enemies.Select(Name)));
         }
 

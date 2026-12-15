@@ -63,7 +63,9 @@ async function showItems() {
 
 async function tick() {
   try {
-    const g = (await json("/state"))?.state;
+    const s = await json("/state");
+    // No update for 2 minutes means Dota 2 was closed (it sends at least every 30 seconds).
+    const g = s && s.age_seconds <= 120 ? s.state : null;
     const draft = (await json("/draft/current")) || { enemies: [], allies: [], banned: [] };
     const phase = g?.map?.game_state;
     $("phase").textContent = PHASES[phase] || (g ? "In menus" : "Waiting for Dota 2…");

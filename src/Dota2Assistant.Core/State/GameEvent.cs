@@ -11,6 +11,12 @@ public sealed record MatchPhaseChanged(string? From, string To) : GameEvent
     public override string Describe() => $"Match phase: {From ?? "none"} -> {To}";
 }
 
+/// <summary>Dota sent a match id different from the last one: a new match has begun.</summary>
+public sealed record NewMatchStarted(string MatchId) : GameEvent
+{
+    public override string Describe() => $"New match: {MatchId}";
+}
+
 public sealed record HeroPicked(string HeroName) : GameEvent
 {
     public override string Describe() => $"Hero picked: {HeroName}";

@@ -24,7 +24,7 @@ public static class DetectionEndpoints
             if (screen.Apply(reading, draft.State, RealtimeStats.TeamNumber(state?.Player?.TeamName), myHeroId, now) is { } updated)
             {
                 draft.Set(updated);
-                log.LogInformation("Recognized enemies on screen: {Enemies}", string.Join(", ", updated.Enemies.Select(e => HeroName(data, int.Parse(e)))));
+                log.LogInformation("Recognized enemies on screen: {Enemies}", string.Join(", ", updated.Enemies.Select(e => int.TryParse(e, out var id) ? HeroName(data, id) : e)));
             }
             return new { phase = state?.Map?.GameState };
         });

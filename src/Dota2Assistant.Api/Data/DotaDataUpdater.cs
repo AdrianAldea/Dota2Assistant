@@ -49,6 +49,7 @@ public sealed class DotaDataUpdater(
         var previous = repository.Data;
         var matchups = new Dictionary<int, List<Matchup>>();
         var builds = new Dictionary<int, ItemBuild>();
+        var failed = 0;
 
         for (var i = 0; i < heroes.Count; i++)
         {
@@ -61,9 +62,15 @@ public sealed class DotaDataUpdater(
             }
             catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
             {
+                failed++;
                 log.LogWarning("Could not download data for {Hero}: {Error}. Keeping the previous data.", hero.LocalizedName, ex.Message.TrimEnd('.'));
                 if (previous.Matchups.TryGetValue(hero.Id, out var oldMatchups)) matchups[hero.Id] = oldMatchups;
                 if (previous.ItemBuilds.TryGetValue(hero.Id, out var oldBuild)) builds[hero.Id] = oldBuild;
+
+                // Usually OpenDota's rate limit. Saving now would leave many heroes without matchups until tomorrow's
+                // refresh, and going on would only use up more of the daily limit. Keep the previous data and try later.
+                if (failed > heroes.Count / 5)
+                    throw new HttpRequestException($"OpenDota failed for {failed} heroes (often its rate limit). The previous data is kept.");
             }
 
             if ((i + 1) % 20 == 0)
