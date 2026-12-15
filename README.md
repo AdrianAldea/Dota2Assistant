@@ -61,10 +61,11 @@ In PowerShell, go to the folder where you keep projects and clone the repository
 cd $HOME\source\repos
 git clone https://github.com/AdrianAldea/Dota2Assistant.git
 cd Dota2Assistant
+dotnet build
 dotnet test
 ```
 
-`dotnet test` builds everything and runs the tests. The last line should say **Passed!**. All the commands below are run from this `Dota2Assistant` folder.
+`dotnet build` should end with **Build succeeded**, and the last line of `dotnet test` should say **Passed!**. All the commands below are run from this `Dota2Assistant` folder.
 
 ## Step 3: Tell Dota 2 to send game data
 
@@ -82,7 +83,7 @@ New-Item -ItemType Directory -Force $cfg
 Copy-Item gsi\gamestate_integration_dota2assistant.cfg $cfg
 ```
 
-The file ends up at `...\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2assistant.cfg`.
+The file ends up at `...\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2assistant.cfg`. If Windows says access is denied, open PowerShell as administrator (right-click it → **Run as administrator**) and try again.
 
 ## Step 4: Add the Dota 2 launch option
 
@@ -183,6 +184,8 @@ Setup is done.
 
 The assistant can't see the hero selection screen yet, so during the draft you **add the heroes yourself** on the draft page:
 
+When the match is found, the assistant clears the heroes of your last match by itself.
+
 1. Open the draft page: **http://localhost:5050**, or click **Add heroes** / **Edit** in the overlay, or right-click the tray icon → **Open draft page**.
 2. The **Enemies** row is selected. Add each enemy hero as they're picked:
    - type part of the name and press **Enter**, or
@@ -225,7 +228,7 @@ If a hero was recognized wrong, fix it on the draft page. Your change stays unti
 
 ## After the game
 
-Click **Reset draft** on the draft page before the next match, if you entered heroes by hand. Heroes recognized from the screen are replaced by themselves in the next match. The assistant and the overlay can stay running between games.
+Nothing to do: the draft clears itself when your next match starts. (**Reset draft** on the draft page clears it by hand.) The assistant and the overlay can stay running between games.
 
 When you're done for the day: right-click the tray icon → **Exit** to close the overlay, and press **Ctrl+C** in the assistant's PowerShell window.
 
@@ -380,7 +383,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/overlay.html` | Compact overlay page |
 | GET | `/health` | Health check |
 | POST | `/gsi` | Dota 2 posts the game state here |
-| GET | `/state` | Latest game state: hero, gold, items, abilities |
+| GET | `/state` | Latest game state: hero, gold, items, abilities, and how many seconds ago it arrived |
 | GET | `/state/raw` | Exactly what Dota 2 sent last (includes the auth token, local use only) |
 | GET | `/data/status` | Whether hero data is loaded, when it was downloaded, download progress |
 | POST | `/data/refresh` | Download fresh data now |
@@ -401,7 +404,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 
 ## Testing without the game
 
-- Open `src/Dota2Assistant.Api/Dota2Assistant.Api.http` in Visual Studio or Rider and send the requests. They simulate Dota 2 using the payloads in `samples/`, so you can see the Items tab and the overlay without starting a match.
+- Open `src/Dota2Assistant.Api/Dota2Assistant.Api.http` in Visual Studio or Rider and send the requests. They simulate Dota 2 using the payloads in `samples/`, so you can see the Items tab and the overlay without starting a match. After 2 minutes without a new one, the pages treat Dota as closed, so send it again.
 - `/items/suggest` takes query parameters, so you can try any situation:
   `http://localhost:5050/items/suggest?hero=axe&gold=2600&time=720&owned=item_blink&enemies=Riki,Lion`
 - Run the unit tests with `dotnet test`.
@@ -412,7 +415,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 
 | Problem | What to check |
 |---|---|
-| The header says **Waiting for Dota 2** or **No game detected** | The cfg file is in `...\dota\cfg\gamestate_integration\`, the launch option `-gamestateintegration` is set, and Dota was **restarted** afterwards: it reads the cfg only at startup. |
+| The header says **Waiting for Dota 2** or **No game detected** | This is normal while Dota 2 is closed; the pages say so when Dota hasn't sent anything for 2 minutes. Otherwise check that the cfg file is in `...\dota\cfg\gamestate_integration\`, the launch option `-gamestateintegration` is set, and Dota was **restarted** afterwards: it reads the cfg only at startup. |
 | The console says *Rejected GSI payload with a wrong or missing auth token* | The token in the cfg file and `Gsi:AuthToken` must be identical. |
 | **Hero data is still downloading** | The first download takes about 5 minutes. See http://localhost:5050/data/status. If OpenDota limits you, the assistant keeps the data it had and tries again in 10 minutes; an `OpenDota:ApiKey` helps. |
 | Hero or item pictures are missing | They load from Valve's image server, which needs internet access. Names still show. |

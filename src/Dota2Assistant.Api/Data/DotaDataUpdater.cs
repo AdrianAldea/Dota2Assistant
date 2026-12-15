@@ -66,16 +66,16 @@ public sealed class DotaDataUpdater(
                 log.LogWarning("Could not download data for {Hero}: {Error}. Keeping the previous data.", hero.LocalizedName, ex.Message.TrimEnd('.'));
                 if (previous.Matchups.TryGetValue(hero.Id, out var oldMatchups)) matchups[hero.Id] = oldMatchups;
                 if (previous.ItemBuilds.TryGetValue(hero.Id, out var oldBuild)) builds[hero.Id] = oldBuild;
+
+                // Usually OpenDota's rate limit. Saving now would leave many heroes without matchups until tomorrow's
+                // refresh, and going on would only use up more of the daily limit. Keep the previous data and try later.
+                if (failed > heroes.Count / 5)
+                    throw new HttpRequestException($"OpenDota failed for {failed} heroes (often its rate limit). The previous data is kept.");
             }
 
             if ((i + 1) % 20 == 0)
                 log.LogInformation("Downloaded data for {Done}/{Total} heroes", i + 1, heroes.Count);
         }
-
-        // Usually OpenDota's rate limit. Saving now would leave most heroes without matchups until tomorrow's refresh,
-        // so keep the previous data and let the caller try again later.
-        if (failed > heroes.Count / 5)
-            throw new HttpRequestException($"OpenDota failed for {failed} of {heroes.Count} heroes (often its rate limit). The previous data is kept.");
 
         return new DotaData
         {

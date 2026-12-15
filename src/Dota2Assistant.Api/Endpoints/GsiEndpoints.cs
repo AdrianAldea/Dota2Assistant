@@ -1,4 +1,5 @@
 using Dota2Assistant.Api.Data;
+using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.State;
 
@@ -10,7 +11,7 @@ public static class GsiEndpoints
     {
         // Dota 2 posts the game state here (see gsi/gamestate_integration_dota2assistant.cfg).
         app.MapPost("/gsi", async (HttpRequest request, GameStateStore store, GameEventFormatter formatter,
-            TimeProvider clock, ILogger<GameStateStore> log) =>
+            CurrentDraft draft, TimeProvider clock, ILogger<GameStateStore> log) =>
         {
             using var reader = new StreamReader(request.Body);
             var json = await reader.ReadToEndAsync();
@@ -36,16 +37,27 @@ public static class GsiEndpoints
             }
 
             foreach (var e in store.Update(state, json, clock.GetUtcNow()))
+            {
                 log.LogInformation("{Event}", formatter.Describe(e));
+                // The heroes of the last match would otherwise drive the pick suggestions of this one.
+                if (e is NewMatchStarted)
+                    draft.Set(new DraftState { Source = "new-match" });
+            }
 
             return Results.Ok();
         });
 
         // Latest parsed state, for debugging and for the future overlay/UI.
-        app.MapGet("/state", (GameStateStore store) =>
+        app.MapGet("/state", (GameStateStore store, TimeProvider clock) =>
             store.Current is null
                 ? Results.NotFound(new { message = "No game state received yet. Is Dota 2 running with the cfg file installed?" })
-                : Results.Ok(new { receivedAt = store.ReceivedAt, state = store.Current with { Auth = null } }));
+                : Results.Ok(new
+                {
+                    receivedAt = store.ReceivedAt,
+                    // Dota sends at least every 30 seconds while it runs, so an old state means Dota was closed.
+                    ageSeconds = (int)(clock.GetUtcNow() - store.ReceivedAt!.Value).TotalSeconds,
+                    state = store.Current with { Auth = null },
+                }));
 
         // Exactly what Dota 2 sent last, useful to discover fields we don't model yet.
         // Local debugging only: it includes the auth token.

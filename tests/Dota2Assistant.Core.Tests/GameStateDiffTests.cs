@@ -80,3 +80,33 @@ public class GameStateDiffTests
         Assert.Equal(12, state.Items["slot3"].Charges);
     }
 }
+
+public class GameStateStoreTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+
+    private static GameState InMatch(string matchId) => new() { Map = new MapState { Matchid = matchId, GameState = "DOTA_GAMERULES_STATE_HERO_SELECTION" } };
+
+    [Fact]
+    public void A_different_match_id_after_menus_is_a_new_match()
+    {
+        var store = new GameStateStore();
+        store.Update(InMatch("100"), "{}", Now);
+        store.Update(new GameState(), "{}", Now); // menus: no map section
+
+        var events = store.Update(InMatch("200"), "{}", Now);
+
+        Assert.Contains(new NewMatchStarted("200"), events);
+    }
+
+    [Fact]
+    public void The_first_match_seen_and_the_same_match_again_are_not_new()
+    {
+        var store = new GameStateStore();
+
+        Assert.DoesNotContain(store.Update(InMatch("100"), "{}", Now), e => e is NewMatchStarted);
+        Assert.DoesNotContain(store.Update(new GameState(), "{}", Now), e => e is NewMatchStarted);
+        Assert.DoesNotContain(store.Update(InMatch("100"), "{}", Now), e => e is NewMatchStarted);
+        Assert.DoesNotContain(store.Update(InMatch("0"), "{}", Now), e => e is NewMatchStarted);
+    }
+}
