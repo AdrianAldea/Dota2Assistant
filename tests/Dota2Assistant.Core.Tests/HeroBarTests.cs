@@ -105,6 +105,42 @@ public class HeroBarTests
     public void Side_is_unknown_without_ally_marks() =>
         Assert.Null(Reader().Read(Bar(1920, 1080, allies: null), 1080).MySide);
 
+    /// <summary>Draws the hero selection header, with the given hero in each of the ten slots (0 = not picked yet).</summary>
+    static PixelImage PickBar(int width, int height, params int[] slots)
+    {
+        var scale = height / 1440.0;
+        var pixels = new byte[width * HeroBarReader.StripHeight(height) * 4];
+        for (var slot = 0; slot < slots.Length; slot++)
+        {
+            if (slots[slot] == 0) continue;
+            var portrait = Portrait(slots[slot]);
+            double left = width / 2.0 + (slot < 5 ? -1001.5 + 165 * slot : 181 + 165 * (slot - 5)) * scale;
+            double w = 88 * 16 / 9.0 * scale, h = 88 * scale, top = 8 * scale;
+            for (var y = (int)top; y < top + h; y++)
+                for (var x = Math.Max(0, (int)left); x < left + w; x++)
+                {
+                    var v = portrait.Bgra[(Math.Clamp((int)((y - top) / h * 144), 0, 143) * 256 + Math.Clamp((int)((x - left) / w * 256), 0, 255)) * 4];
+                    Put(pixels, width, x, y, v, v, v);
+                }
+        }
+        return new(width, HeroBarReader.StripHeight(height), pixels);
+    }
+
+    [Theory]
+    [InlineData(3440, 1440)]
+    [InlineData(1920, 1080)]
+    public void Reads_heroes_one_by_one_during_hero_selection(int width, int height)
+    {
+        var first = Reader().Read(PickBar(width, height, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0), height);
+        Assert.Equal(BarLayout.Pick, first.Layout);
+        Assert.Empty(first.Left);
+        Assert.Equal([8], first.Right);
+
+        var all = Reader().Read(PickBar(width, height, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10), height);
+        Assert.Equal([1, 2, 3, 4, 5], all.Left);
+        Assert.Equal([6, 7, 8, 9, 10], all.Right);
+    }
+
     [Fact]
     public void Finds_nothing_when_the_bar_is_not_there()
     {
@@ -139,6 +175,31 @@ public class HeroBarTests
     [Fact]
     public void Nothing_is_saved_when_the_side_is_unknown() =>
         Assert.Null(new ScreenDraft().Apply(Full with { MySide = null }, new(), null, null, DateTimeOffset.UtcNow));
+
+    [Fact]
+    public void Enemies_are_added_as_they_are_picked()
+    {
+        var screen = new ScreenDraft();
+        var draft = screen.Apply(new([1], [6], null, BarLayout.Pick), new() { Enemies = ["30"] }, myTeam: 2, myHeroId: 1, DateTimeOffset.UtcNow)!;
+        Assert.Equal(["6", "30"], draft.Enemies); // 30 was entered by hand
+
+        draft = screen.Apply(new([1, 2], [6, 7], null, BarLayout.Pick), draft, 2, 1, DateTimeOffset.UtcNow)!;
+        Assert.Equal(["6", "7", "30"], draft.Enemies);
+        Assert.Equal(["2"], draft.Allies);
+
+        Assert.Equal(["6", "7", "8", "9", "10"], screen.Apply(Full, draft, 2, 1, DateTimeOffset.UtcNow)!.Enemies);
+    }
+
+    [Fact]
+    public void Same_heroes_are_filled_in_again_in_the_next_match()
+    {
+        var screen = new ScreenDraft();
+        Assert.NotNull(screen.Apply(Full, new(), null, null, DateTimeOffset.UtcNow));
+        Assert.Null(screen.Apply(Full, new(), null, null, DateTimeOffset.UtcNow));
+
+        screen.Reset();
+        Assert.NotNull(screen.Apply(Full, new(), null, null, DateTimeOffset.UtcNow));
+    }
 
     [Fact]
     public void Side_is_remembered_during_the_match()

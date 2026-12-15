@@ -12,6 +12,16 @@ public sealed class ScreenDraft
     public HeroBarReading LastReading { get; private set; } = HeroBarReading.Empty;
     public DateTimeOffset? LastReadingAt { get; private set; }
 
+    /// <summary>Forget the last match, so the same heroes are filled in again.</summary>
+    public void Reset()
+    {
+        lock (_lock)
+        {
+            _applied = [];
+            _sideSeen = HeroBarReading.Empty;
+        }
+    }
+
     /// <param name="myTeam">2 = Radiant (left), 3 = Dire (right), from GSI. Null = use the side seen on screen.</param>
     /// <returns>The new draft, or null when there is nothing new to save.</returns>
     public DraftState? Apply(HeroBarReading reading, DraftState current, int? myTeam, int? myHeroId, DateTimeOffset now)
@@ -37,8 +47,8 @@ public sealed class ScreenDraft
             var enemies = theirs.Select(Id).ToList();
             var allies = mine.Where(id => id != myHeroId).Select(Id).ToList();
 
-            // Same match with a portrait we couldn't read: keep the enemies that were already entered.
-            if (enemies.Count < 5 && current.Enemies.Intersect(enemies).Any())
+            // Not all picked yet, or a portrait we couldn't read: keep the enemies that were already entered.
+            if (enemies.Count < 5 && (reading.Layout == BarLayout.Pick || current.Enemies.Intersect(enemies).Any()))
                 enemies.AddRange(current.Enemies.Where(e => !enemies.Contains(e) && !mine.Select(Id).Contains(e)).Take(5 - enemies.Count).ToList());
 
             _applied = seen;
