@@ -5,7 +5,7 @@ A real-time Dota 2 assistant that runs on your PC. It suggests **which hero to p
 - **Pick suggestions:** ranks every hero by how well it does against the enemy heroes, how strong it is in the current patch, and whether it's one of your heroes.
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Ask Claude (optional):** turns the suggestions into a short, readable tip.
-- **Overlay (Windows):** a small always-on-top window over the game.
+- **Overlay (Windows):** a small always-on-top app over the game, with hotkeys and a tray icon.
 - **Automatic enemy detection (experimental):** fills in the enemy heroes for you.
 
 ### Is it allowed?
@@ -162,28 +162,46 @@ Or set the `ANTHROPIC_API_KEY` environment variable. Restart the assistant after
 
 ### Overlay (Windows)
 
-A small window that stays on top of Dota 2. It shows the top picks during hero selection and the top items during the game, and switches by itself.
+A small native app that stays on top of Dota 2. It shows the top picks during hero selection and the top items during the game, and switches by itself. It never takes focus from the game, has a tray icon, and remembers where you put it.
 
 1. In Dota 2, go to **Settings → Video** and set **Display mode** to **Borderless window**. Nothing can draw over exclusive fullscreen.
-2. With the assistant running, start the overlay in a second terminal:
+2. Build the overlay once:
 
    ```bash
-   dotnet run --project src/Dota2Assistant.Overlay
+   dotnet publish src/Dota2Assistant.Overlay -c Release
    ```
 
-3. A small window appears in the top-right corner. Stop it by closing the window or pressing **Ctrl+C** in its terminal.
+   This makes a single file, `src/Dota2Assistant.Overlay/bin/Release/net10.0-windows/win-x64/publish/Dota2Assistant.Overlay.exe`. Copy it anywhere you like, or pin a shortcut to it.
+3. With the assistant running, double-click **Dota2Assistant.Overlay.exe**. A small window appears in the top-right corner and a **D2** icon appears in the system tray. If the assistant isn't running yet, the overlay waits for it and loads by itself once it starts.
 
-The overlay uses Microsoft Edge, which comes with Windows, in a borderless app window with its own profile. Options:
+You can also run it without building the .exe: `dotnet run --project src/Dota2Assistant.Overlay`.
+
+**Using it during a match**
+
+| Do this | To |
+|---|---|
+| **Ctrl+Alt+O** | Show or hide the overlay |
+| **Ctrl+Alt+C** | Turn click-through on or off. When it's on, your clicks go to the game and the bar on top turns gold. |
+| Drag the thin bar on top | Move the overlay (click-through must be off) |
+| Drag the bottom-right corner | Resize it |
+| Right-click the tray icon | Show or hide, click-through, opacity, open the draft page, reload, reset position, exit |
+
+Position, size, opacity and click-through are saved to `%LOCALAPPDATA%\Dota2Assistant\overlay.json` and used next time.
+
+The overlay shows the page in Microsoft Edge WebView2, which comes with Windows 10 and 11. The .exe needs the .NET 10 Desktop Runtime, which the .NET 10 SDK already includes.
+
+**Options** (they override the saved settings, for example in a shortcut's target):
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--x`, `--y` | top-right, `120` | Position in pixels |
 | `--width`, `--height` | `340`, `420` | Size in pixels |
 | `--opacity` | `0.9` | From `0.2` (see-through) to `1` (solid) |
-| `--click-through` | off | Mouse clicks go through to the game |
+| `--click-through`, `--no-click-through` | off | Start with click-through on or off |
 | `--url` | `http://localhost:5050` | Address of the assistant |
+| `--reset` | | Forget the saved settings |
 
-Example: `dotnet run --project src/Dota2Assistant.Overlay -- --opacity 0.75 --x 20 --y 300 --click-through`
+Example: `Dota2Assistant.Overlay.exe --opacity 0.75 --x 20 --y 300 --click-through`
 
 ### Automatic enemy detection (experimental)
 
@@ -318,7 +336,9 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | **Hero data is still downloading** | The first download takes about 5 minutes. See http://localhost:5050/data/status. If OpenDota limits you, the assistant retries every 10 minutes; an `OpenDota:ApiKey` helps. |
 | Hero or item pictures are missing | They load from Valve's image server, which needs internet access. Names still show. |
 | No counter items on the Items tab | Enter the enemy heroes on the Picks tab, or turn on automatic detection. |
-| The overlay window doesn't show over the game | Set Dota's display mode to **Borderless window**. Make sure Microsoft Edge is installed. |
+| The overlay window doesn't show over the game | Set Dota's display mode to **Borderless window**. Press **Ctrl+Alt+O** in case it's hidden. |
+| I can't click or move the overlay | Click-through is on (the bar on top is gold). Press **Ctrl+Alt+C** or use the tray menu. |
+| The overlay is off screen | Right-click the tray icon → **Reset position and size**, or start it with `--reset`. |
 | **Ask Claude** shows an error | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
 | Automatic detection finds nothing | Open http://localhost:5050/detect/status. It says what step it's stuck on and shows Valve's response. It doesn't work in bot games. |
 | Port 5050 is already in use | Change `Urls` in `appsettings.json` **and** the `uri` in the Dota cfg file, then restart Dota. |
@@ -344,7 +364,7 @@ src/Dota2Assistant.Api                 The assistant: Minimal API (http://localh
                                        draft page (wwwroot/index.html), overlay page (wwwroot/overlay.html)
 src/Dota2Assistant.Core                Game state models, OpenDota data and cache, pick and item suggesters,
                                        Claude coach, enemy detection
-src/Dota2Assistant.Overlay             Windows launcher for the always-on-top overlay
+src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForms + WebView2, tray icon, hotkeys)
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
