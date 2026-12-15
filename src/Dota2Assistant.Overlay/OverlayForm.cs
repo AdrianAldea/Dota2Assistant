@@ -28,6 +28,7 @@ internal sealed class OverlayForm : Form
     readonly System.Windows.Forms.Timer topmostTimer = new() { Interval = 2000 };
     readonly System.Windows.Forms.Timer retryTimer = new() { Interval = 3000 };
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    readonly HeroScreenWatcher heroWatcher;
     ToolStripMenuItem showItem = null!, clickThroughItem = null!, opacityMenu = null!;
     bool webReady;
 
@@ -76,6 +77,7 @@ internal sealed class OverlayForm : Form
                 Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         };
         retryTimer.Tick += async (_, _) => await TryLoadOverlayAsync();
+        heroWatcher = new HeroScreenWatcher(settings) { Enabled = settings.ReadHeroesFromScreen };
     }
 
     // Never steal focus from the game, and stay out of the taskbar and Alt+Tab.
@@ -152,6 +154,7 @@ internal sealed class OverlayForm : Form
         topmostTimer.Dispose();
         retryTimer.Dispose();
         http.Dispose();
+        heroWatcher.Dispose();
         Win32.DestroyIcon(iconHandle);
         base.OnFormClosed(e);
     }
@@ -205,6 +208,14 @@ internal sealed class OverlayForm : Form
         tray.ShowBalloonTip(1500, "Dota2Assistant Overlay",
             on ? $"Click-through on: clicks go to the game. {ClickThroughKeys} to turn off." : "Click-through off: you can move and resize the overlay.",
             ToolTipIcon.None);
+    }
+
+    void SetReadHeroes(ToolStripMenuItem item)
+    {
+        item.Checked = !item.Checked;
+        settings = settings with { ReadHeroesFromScreen = item.Checked };
+        heroWatcher.Enabled = item.Checked;
+        settings.Save();
     }
 
     void SetOpacity(double opacity)
@@ -277,6 +288,7 @@ internal sealed class OverlayForm : Form
             showItem,
             clickThroughItem,
             opacityMenu,
+            new ToolStripMenuItem("Recognize heroes on screen", null, (item, _) => SetReadHeroes((ToolStripMenuItem)item!)) { Checked = settings.ReadHeroesFromScreen },
             new ToolStripSeparator(),
             new ToolStripMenuItem("Open draft page", null, (_, _) => OpenInBrowser(settings.BaseUrl)),
             new ToolStripMenuItem("Reload", null, async (_, _) => await TryLoadOverlayAsync()),

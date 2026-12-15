@@ -24,6 +24,12 @@ public sealed record OverlaySettings
     /// <summary>Clicks go through the overlay to the game. Toggle it with the hotkey or the tray menu.</summary>
     public bool ClickThrough { get; init; }
 
+    /// <summary>Recognize the heroes from the bar at the top of the Dota screen.</summary>
+    public bool ReadHeroesFromScreen { get; init; } = true;
+
+    /// <summary>Keep a few screenshots of hero selection in the settings folder, to teach the reader that layout.</summary>
+    public bool SavePickScreens { get; init; }
+
     public static readonly string Folder =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dota2Assistant");
 

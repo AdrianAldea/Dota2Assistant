@@ -6,11 +6,11 @@ A real-time Dota 2 assistant that runs on your PC. It suggests **which hero to p
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Ask Claude (optional):** turns the suggestions into a short, readable tip.
 - **Overlay (Windows):** a small always-on-top app over the game, with hotkeys and a tray icon.
-- **Automatic enemy detection (experimental):** fills in the enemy heroes for you.
+- **Automatic heroes (Windows):** once the match starts, the overlay recognizes all heroes from the bar at the top of the Dota screen.
 
 ### Is it allowed?
 
-It reads the game only through Valve's official **Game State Integration (GSI)**: Dota 2 itself sends your match data to a local address. Hero and item statistics come from the public [OpenDota API](https://docs.opendota.com/). Nothing reads, injects into or modifies the game's memory or files.
+It reads the game only through Valve's official **Game State Integration (GSI)**: Dota 2 itself sends your match data to a local address. Hero and item statistics come from the public [OpenDota API](https://docs.opendota.com/). The overlay can also look at the hero bar on your screen, like a screenshot tool. Nothing reads, injects into or modifies the game's memory or files.
 
 ---
 
@@ -203,9 +203,20 @@ The overlay shows the page in Microsoft Edge WebView2, which comes with Windows 
 
 Example: `Dota2Assistant.Overlay.exe --opacity 0.75 --x 20 --y 300 --click-through`
 
+### Automatic heroes from the screen
+
+While the overlay runs and Dota 2 is the active window, it looks at the bar with the ten hero portraits at the top of the screen every 4 seconds, recognizes the heroes, and fills in **Enemies** and **Your team**. It's on by default; turn it off with **Recognize heroes on screen** in the tray menu.
+
+- It works from the moment the bar is visible, so after hero selection. **During hero selection you still add heroes yourself.**
+- It knows which side is yours from Dota's game data, or from the marks under your allies' portraits (the ultimate diamond, or health bars). Without the game data, it can take until your team has ultimates.
+- If you correct a hero on the draft page, your change stays until a new hero shows up.
+- Heroes with a special portrait (some arcanas and personas) may not be recognized. Add those yourself.
+- Pictures are compared on your PC and not stored or sent anywhere. http://localhost:5050/detect/screen shows the last reading.
+- Setting `"SavePickScreens": true` in `%LOCALAPPDATA%\Dota2Assistant\overlay.json` keeps the last 12 screenshots of hero selection in the `pick-screens` folder next to it, to develop recognition for that screen. It's off by default.
+
 ### Automatic enemy detection (experimental)
 
-Instead of typing the enemy heroes, the assistant can fill them in:
+Another way to fill in the enemies, without the overlay:
 
 1. When you join a match, Dota writes the game server's ID to `game/dota/server_log.txt`.
 2. The assistant sends that ID to Valve's realtime match stats (Steam Web API), which list each player's hero and team.
@@ -347,7 +358,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 
 ## Limitations
 
-- As a player, GSI reports only **your own** hero, items and stats. Enemy heroes have to be entered on the page, or detected with the experimental feature.
+- As a player, GSI reports only **your own** hero, items and stats. The overlay recognizes the other heroes on screen once the match starts; during hero selection, enter them on the page.
 - The draft must be entered as it happens. The assistant doesn't see the in-game draft screen.
 - How well a hero pairs with your teammates isn't scored yet.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.

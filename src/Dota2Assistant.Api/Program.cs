@@ -3,6 +3,7 @@ using Dota2Assistant.Api.Detection;
 using Dota2Assistant.Api.Endpoints;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
+using Dota2Assistant.Core.Detection;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.Items;
@@ -67,6 +68,8 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddSingleton(builder.Configuration.GetSection(DetectionOptions.Section).Get<DetectionOptions>() ?? new());
 builder.Services.AddHttpClient("steam", http => http.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddSingleton<EnemyDetectionService>();
+// Heroes the overlay recognizes on the Dota screen
+builder.Services.AddSingleton<ScreenDraft>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EnemyDetectionService>());
 
 var app = builder.Build();
@@ -89,6 +92,6 @@ app.MapDataEndpoints();
 app.MapDraftEndpoints();
 app.MapItemEndpoints();
 app.MapCoachEndpoints();
-app.MapGet("/detect/status", (EnemyDetectionService detection) => detection.Status);
+app.MapDetectionEndpoints();
 
 app.Run();
