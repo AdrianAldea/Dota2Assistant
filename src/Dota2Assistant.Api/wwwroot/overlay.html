@@ -42,7 +42,7 @@ const PHASES = { DOTA_GAMERULES_STATE_HERO_SELECTION: "Hero selection", DOTA_GAM
 async function json(url, init) { const r = await fetch(url, init); return r.ok ? r.json() : null; }
 
 async function showPicks(draft) {
-  if (!draft.enemies.length) { $("main").innerHTML = `<div class="msg">No enemy heroes yet.<br><a class="open" href="/" target="_blank">Add heroes</a></div>`; return; }
+  if (!draft.enemies.length) { $("main").innerHTML = `<div class="msg">No enemy heroes yet.<br>They fill in by themselves when the match starts.<br><a class="open" href="/" target="_blank">Add heroes</a></div>`; return; }
   const s = await json("/draft/suggest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...draft, top: 6 }) });
   if (!s) { $("main").innerHTML = `<div class="msg">Hero data not ready yet.</div>`; return; }
   $("main").innerHTML = `<div class="enemies">vs ${esc(s.enemies.map(e => e.localized_name).join(", "))} · <a href="/" target="_blank">Edit</a></div>` +

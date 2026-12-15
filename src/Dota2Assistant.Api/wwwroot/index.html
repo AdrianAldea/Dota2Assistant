@@ -198,6 +198,13 @@ async function loadHeroes() {
   const saved = store.get("d2a.draft", null);
   if (saved) for (const k of ORDER) state.draft[k] = (saved[k] || []).filter(id => state.byId.has(id));
 
+  // Heroes detected while this page was closed win over the draft it remembers.
+  const server = await fetch("/draft/current").then(r => r.json()).catch(() => null);
+  if (server?.source === "detected") {
+    state.draft.enemies = server.enemies.map(Number).filter(id => state.byId.has(id));
+    state.draft.allies = server.allies.map(Number).filter(id => state.byId.has(id));
+  }
+
   renderGrid();
   renderDraft();
   suggest();

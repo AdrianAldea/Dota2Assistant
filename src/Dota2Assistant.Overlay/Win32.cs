@@ -27,4 +27,29 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hWnd, ref Point point);
+
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+
+    /// <summary>True when the active window belongs to this program. Returns its inner area in screen pixels.</summary>
+    public static bool TryGetActiveWindowOf(string processName, out Rectangle area)
+    {
+        area = default;
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(window, out var processId);
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)processId);
+            if (!process.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; } // it just closed
+        var origin = Point.Empty;
+        if (!GetClientRect(window, out var r) || !ClientToScreen(window, ref origin)) return false;
+        area = new Rectangle(origin, new Size(r.Right, r.Bottom));
+        return area.Width >= 800 && area.Height >= 600;
+    }
 }
