@@ -5,7 +5,7 @@ A real-time Dota 2 assistant that runs on your Windows PC. It tells you **which 
 - **Pick suggestions:** ranks every hero by how well it does against the enemy heroes, how strong it is in the current patch, and whether it's one of your heroes.
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Overlay:** a small always-on-top window over the game, with hotkeys and a tray icon.
-- **Automatic heroes:** once the match starts, the overlay recognizes all ten heroes from the bar at the top of the Dota screen and fills in your enemies and allies.
+- **Automatic heroes:** the overlay recognizes the heroes at the top of the Dota screen, during hero selection and in the game, and fills in your enemies and allies.
 - **Ask Claude (optional):** turns the suggestions into a short, readable tip.
 
 ### Is it allowed?
@@ -182,7 +182,7 @@ Setup is done.
 
 ## During hero selection: pick a hero
 
-The assistant can't see the hero selection screen yet, so during the draft you **add the heroes yourself** on the draft page:
+While the overlay runs and Dota 2 is the active window, picked heroes fill in by themselves as they appear at the top of the screen. This needs Dota's game data (steps 3 and 4 of the setup), because that tells the assistant which team is yours. You can also **add heroes yourself** on the draft page, for example a hero that wasn't recognized:
 
 When the match is found, the assistant clears the heroes of your last match by itself.
 
@@ -271,13 +271,13 @@ Example: `Dota2Assistant.Overlay.exe --opacity 0.75 --x 20 --y 300 --click-throu
 
 While the overlay runs and Dota 2 is the active window, it looks at the bar with the ten hero portraits at the top of the screen every 4 seconds, recognizes the heroes, and fills in **Enemies** and **Your team**. It's on by default; turn it off with **Recognize heroes on screen** in the tray menu.
 
-- It works from the moment the bar is visible, so after hero selection. **During hero selection you still add heroes yourself.**
-- It knows which side is yours from Dota's game data, or from the marks under your allies' portraits (the ultimate diamond, or health bars). Without the game data, it can take until your team has ultimates.
+- It works during hero selection, strategy time and the game. During hero selection a hero can only be recognized once Dota shows it, and bans are not read.
+- It knows which side is yours from Dota's game data (required during hero selection), or in the game from the marks under your allies' portraits (the ultimate diamond, or health bars). Without the game data, it can take until your team has ultimates.
 - If you correct a hero on the draft page, your change stays until a new hero shows up.
 - Heroes with a special portrait (some arcanas and personas) may not be recognized. Add those yourself.
 - The overlay must not cover the hero bar, or it sees itself instead of the portraits.
 - Pictures are compared on your PC and not stored or sent anywhere. http://localhost:5050/detect/screen shows the last reading.
-- Setting `"SavePickScreens": true` in `%LOCALAPPDATA%\Dota2Assistant\overlay.json` keeps the last 12 screenshots of hero selection in the `pick-screens` folder next to it, to develop recognition for that screen. It's off by default.
+- Setting `"SavePickScreens": true` in `%LOCALAPPDATA%\Dota2Assistant\overlay.json` keeps the last 12 screenshots of hero selection in the `pick-screens` folder next to it, to help when something there isn't recognized. It's off by default.
 
 ## Automatic enemy detection (experimental)
 
@@ -424,7 +424,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | I can't click or move the overlay | Click-through is on (the bar on top is gold). Press **Ctrl+Alt+C** or use the tray menu. |
 | The overlay is off screen | Right-click the tray icon → **Reset position and size**, or start it with `--reset`. |
 | **Ask Claude** shows an error | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
-| The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), the match must have started (not hero selection), and the overlay must not cover the hero bar at the top. Check **Recognize heroes on screen** in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
+| The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), at least one hero must be picked, and the overlay must not cover the heroes at the top. During hero selection it also needs Dota's game data: the header of the draft page must not say **No game detected**. Check **Recognize heroes on screen** in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
 | `dotnet` is not recognized | Install the .NET 10 SDK (step 1) and open a new PowerShell window. |
 | Automatic detection finds nothing | Open http://localhost:5050/detect/status. It says what step it's stuck on and shows Valve's response. It doesn't work in bot games. |
 | Port 5050 is already in use | Change `Urls` in `appsettings.json` **and** the `uri` in the Dota cfg file, then restart Dota. |
@@ -433,7 +433,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 
 ## Limitations
 
-- As a player, GSI reports only **your own** hero, items and stats. The overlay recognizes the other heroes on screen once the match starts; during hero selection, enter them on the page.
+- As a player, GSI reports only **your own** hero, items and stats. The overlay recognizes the other heroes on screen once Dota shows them.
 - How well a hero pairs with your teammates isn't scored yet.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.
 - Matchup data is based on a few hundred high-level games per pair: a good signal, not a guarantee.

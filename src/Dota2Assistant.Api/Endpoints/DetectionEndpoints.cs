@@ -19,6 +19,10 @@ public static class DetectionEndpoints
             var now = clock.GetUtcNow();
             // Ignore game state left over from before Dota was closed.
             var state = now - game.ReceivedAt < TimeSpan.FromMinutes(1) ? game.Current : null;
+            var phase = state?.Map?.GameState;
+            // A single portrait is enough during hero selection, so don't trust that layout at any other time.
+            if (reading.Layout == BarLayout.Pick && phase is not ("DOTA_GAMERULES_STATE_HERO_SELECTION" or "DOTA_GAMERULES_STATE_STRATEGY_TIME"))
+                reading = HeroBarReading.Empty;
             var myHeroId = state?.Hero?.Name is { Length: > 0 } name ? data.FindHero(name)?.Id : null;
 
             if (screen.Apply(reading, draft.State, RealtimeStats.TeamNumber(state?.Player?.TeamName), myHeroId, now) is { } updated)
@@ -26,7 +30,7 @@ public static class DetectionEndpoints
                 draft.Set(updated);
                 log.LogInformation("Recognized enemies on screen: {Enemies}", string.Join(", ", updated.Enemies.Select(e => int.TryParse(e, out var id) ? HeroName(data, id) : e)));
             }
-            return new { phase = state?.Map?.GameState };
+            return new { phase };
         });
 
         app.MapGet("/detect/screen", (ScreenDraft screen, DotaDataRepository data) => new
@@ -35,6 +39,7 @@ public static class DetectionEndpoints
             left = screen.LastReading.Left.Select(id => HeroName(data, id)),
             right = screen.LastReading.Right.Select(id => HeroName(data, id)),
             mySide = screen.LastReading.MySide,
+            layout = screen.LastReading.Layout,
         });
     }
 

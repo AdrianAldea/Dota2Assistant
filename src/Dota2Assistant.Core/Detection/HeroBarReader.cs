@@ -5,38 +5,48 @@ public sealed record PixelImage(int Width, int Height, byte[] Bgra);
 
 public enum BarSide { Left, Right }
 
+/// <summary>Match = the bar during the game. Pick = the bigger portraits during hero selection and strategy time.</summary>
+public enum BarLayout { Match, Pick }
+
 /// <summary>
 /// Heroes read from the bar at the top of the Dota screen. Radiant is always on the left.
 /// MySide is the side with ally marks (ultimate diamonds or mana bars) under the portraits, or null when there are none.
 /// </summary>
-public sealed record HeroBarReading(IReadOnlyList<int> Left, IReadOnlyList<int> Right, BarSide? MySide)
+public sealed record HeroBarReading(IReadOnlyList<int> Left, IReadOnlyList<int> Right, BarSide? MySide, BarLayout Layout = BarLayout.Match)
 {
     public static readonly HeroBarReading Empty = new([], [], null);
 }
 
 /// <summary>
-/// Recognizes the ten hero portraits in the in-game top bar by comparing them with Valve's portrait pictures.
+/// Recognizes the hero portraits at the top of the screen, in the game and during hero selection, by comparing them with Valve's portrait pictures.
 /// It compares the fine brightness pattern, not colors, so greyed-out (dead) and glowing (kill streak) heroes are found too.
 /// Give it the top of the game window, at least <see cref="StripHeight"/> pixels high.
 /// </summary>
 public sealed class HeroBarReader
 {
     // Positions measured at 1440 pixels high. The HUD scales with the window height and is centered horizontally.
-    const double RefHeight = 1440, PortraitTop = 5, PortraitHeight = 48, PortraitWidth = PortraitHeight * 16 / 9;
-    static readonly double[] LeftSlots = [-554, -471, -388, -305, -222], RightSlots = [137, 220, 303, 386, 469];
+    const double RefHeight = 1440;
+
+    /// <param name="MinHeroes">Fewer portraits than this means it isn't this bar (menus, loading, another window).</param>
+    sealed record Layout(BarLayout Kind, double Top, double Height, double[] Left, double[] Right, int MinHeroes)
+    {
+        public double Width => Height * 16 / 9;
+    }
+
+    static readonly Layout MatchBar = new(BarLayout.Match, 5, 48, [-554, -471, -388, -305, -222], [137, 220, 303, 386, 469], MinHeroes: 4);
+
+    // Heroes appear one by one here, so a single portrait counts.
+    static readonly Layout PickBar = new(BarLayout.Pick, 8, 88, [-1001.5, -836.5, -671.5, -506.5, -341.5], [181, 346, 511, 676, 841], MinHeroes: 1);
 
     const int GridW = 32, GridH = 18;
     // In real matches the right hero scores 0.91 or more, and the best wrong one 0.44 or less.
     const double MinScore = 0.75, MinLead = 0.2;
 
-    /// <summary>Fewer portraits than this means it isn't the in-game bar (menus, loading, another window).</summary>
-    const int MinHeroes = 4;
-
     readonly List<(int HeroId, float[] Pattern)> _portraits = [];
 
     public int PortraitCount => _portraits.Count;
 
-    public static int StripHeight(int windowHeight) => (int)Math.Ceiling(80 * windowHeight / RefHeight);
+    public static int StripHeight(int windowHeight) => (int)Math.Ceiling(104 * windowHeight / RefHeight);
 
     public void AddPortrait(int heroId, PixelImage picture) =>
         _portraits.Add((heroId, Pattern(Brightness(picture), picture.Width, picture.Height, 0, 0, picture.Width, picture.Height)));
@@ -47,30 +57,40 @@ public sealed class HeroBarReader
     {
         var scale = windowHeight / RefHeight;
         var gray = Brightness(strip);
-        var left = LeftSlots.Select(x => Match(gray, strip, x, scale)).ToList();
-        var right = RightSlots.Select(x => Match(gray, strip, x, scale)).ToList();
+        var match = Read(MatchBar, gray, strip, scale);
+        return match != HeroBarReading.Empty ? match : Read(PickBar, gray, strip, scale);
+    }
+
+    HeroBarReading Read(Layout layout, float[] gray, PixelImage strip, double scale)
+    {
+        var left = layout.Left.Select(x => FindHero(layout, gray, strip, x, scale)).ToList();
+        var right = layout.Right.Select(x => FindHero(layout, gray, strip, x, scale)).ToList();
 
         var found = left.Concat(right).OfType<int>().ToList();
         // A hero can only be in the match once; a repeat means we're not looking at the bar.
-        if (found.Count < MinHeroes || found.Distinct().Count() != found.Count)
+        if (found.Count < layout.MinHeroes || found.Distinct().Count() != found.Count)
             return HeroBarReading.Empty;
 
-        int leftAllies = LeftSlots.Count(x => IsAlly(strip, x, scale)), rightAllies = RightSlots.Count(x => IsAlly(strip, x, scale));
+        // The pick screen doesn't mark allies; there the side comes from Dota's game data.
+        if (layout.Kind == BarLayout.Pick)
+            return new([.. left.OfType<int>()], [.. right.OfType<int>()], null, BarLayout.Pick);
+
+        int leftAllies = layout.Left.Count(x => IsAlly(strip, x, scale)), rightAllies = layout.Right.Count(x => IsAlly(strip, x, scale));
         BarSide? mySide = leftAllies >= 2 && rightAllies == 0 ? BarSide.Left : rightAllies >= 2 && leftAllies == 0 ? BarSide.Right : null;
         return new([.. left.OfType<int>()], [.. right.OfType<int>()], mySide);
     }
 
-    int? Match(float[] gray, PixelImage strip, double slotX, double scale)
+    int? FindHero(Layout layout, float[] gray, PixelImage strip, double slotX, double scale)
     {
         var best = new float[_portraits.Count];
         // Small shifts absorb rounding at other resolutions.
-        for (var h = PortraitHeight - 1; h <= PortraitHeight + 1; h++)
+        for (var h = layout.Height - 1; h <= layout.Height + 1; h++)
             for (var dy = -1.5; dy <= 1.5; dy += 0.75)
                 for (var dx = -3.0; dx <= 3; dx++)
                 {
                     var w = h * 16 / 9;
                     var pattern = Pattern(gray, strip.Width, strip.Height,
-                        strip.Width / 2.0 + (slotX + dx + (PortraitWidth - w) / 2) * scale, (PortraitTop + dy) * scale, w * scale, h * scale);
+                        strip.Width / 2.0 + (slotX + dx + (layout.Width - w) / 2) * scale, (layout.Top + dy) * scale, w * scale, h * scale);
                     for (var i = 0; i < best.Length; i++)
                         best[i] = Math.Max(best[i], Dot(pattern, _portraits[i].Pattern));
                 }

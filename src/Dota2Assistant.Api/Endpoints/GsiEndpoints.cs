@@ -1,4 +1,5 @@
 using Dota2Assistant.Api.Data;
+using Dota2Assistant.Core.Detection;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.State;
@@ -11,7 +12,7 @@ public static class GsiEndpoints
     {
         // Dota 2 posts the game state here (see gsi/gamestate_integration_dota2assistant.cfg).
         app.MapPost("/gsi", async (HttpRequest request, GameStateStore store, GameEventFormatter formatter,
-            CurrentDraft draft, TimeProvider clock, ILogger<GameStateStore> log) =>
+            CurrentDraft draft, ScreenDraft screen, TimeProvider clock, ILogger<GameStateStore> log) =>
         {
             using var reader = new StreamReader(request.Body);
             var json = await reader.ReadToEndAsync();
@@ -41,7 +42,10 @@ public static class GsiEndpoints
                 log.LogInformation("{Event}", formatter.Describe(e));
                 // The heroes of the last match would otherwise drive the pick suggestions of this one.
                 if (e is NewMatchStarted)
+                {
                     draft.Set(new DraftState { Source = "new-match" });
+                    screen.Reset();
+                }
             }
 
             return Results.Ok();
