@@ -66,6 +66,21 @@ public static class CoachEndpoints
             return await AskAsync(coach, CoachPrompts.ForItems(suggestion), log, ct);
         });
 
+        // Live tips given in this match, newest last. The overlay and the Items tab poll this.
+        app.MapGet("/coach/tips", (LiveTipFeed feed, LiveCoach live, CoachOptions options) => new
+        {
+            enabled = options.LiveTips,
+            roshanKills = live.RoshanKills.Order().Select(LiveTipRules.Clock),
+            tips = feed.All.Select(t => new
+            {
+                t.At,
+                Clock = LiveTipRules.Clock(t.ClockTime),
+                t.Kind,
+                t.Text,
+                t.FromModel,
+            }),
+        });
+
         // Pre-game plan for your hero against this draft, from the stronger model.
         // Missing fields come from Dota 2 (your hero) and the saved draft (teammates, enemies).
         app.MapPost("/coach/plan", async (GamePlanRequest? request, GamePlanBuilder builder, DotaDataRepository data,

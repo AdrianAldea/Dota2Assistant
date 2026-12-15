@@ -74,3 +74,6 @@ POST {{host}}/coach/plan
 Content-Type: application/json
 
 {}
+
+### Live tips given in this match
+GET {{host}}/coach/tips

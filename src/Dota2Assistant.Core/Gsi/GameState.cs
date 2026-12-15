@@ -17,6 +17,21 @@ public sealed record GameState
     public Dictionary<string, ItemState>? Items { get; init; }
 
     public AuthState? Auth { get; init; }
+
+    /// <summary>Recent game events such as Roshan kills. Only sent when "events" is on in the cfg file.</summary>
+    public List<GsiEvent>? Events { get; init; }
+}
+
+/// <summary>One entry of the GSI "events" list, e.g. event_type "roshan_killed".</summary>
+public sealed record GsiEvent
+{
+    /// <summary>Game time in seconds when it happened (includes the time before the horn, unlike clock_time).</summary>
+    public int? GameTime { get; init; }
+
+    /// <summary>roshan_killed, aegis_picked_up, bounty_rune_pickup, courier_killed, tip...</summary>
+    public string? EventType { get; init; }
+
+    public string? Team { get; init; }
 }
 
 public sealed record Provider

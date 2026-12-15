@@ -27,6 +27,8 @@
   .open { display: inline-block; margin-top: 10px; padding: 5px 14px; border-radius: 4px; background: var(--accent); color: #0e1116; font-weight: 700; text-decoration: none; }
   .plan .sec { padding: 3px 4px; }
   .plan .sec b { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-right: 4px; }
+  .tip { margin: 2px 0 6px; padding: 6px 8px; border-radius: 4px; background: rgba(232, 180, 76, .16); border-left: 3px solid var(--accent); font-weight: 600; }
+  .tip small { color: var(--muted); font-weight: 400; margin-right: 4px; }
   .enemies { color: var(--muted); font-size: 11px; padding: 2px 4px 6px; }
 </style>
 </head>
@@ -53,11 +55,20 @@ async function showPicks(draft) {
       <span class="val ${p.score >= 0 ? "pos" : "neg"}">${pct(p.score)}</span></div>`).join("");
 }
 
+// Latest live tip, shown above the items for 45 seconds after it was given.
+const TIP_SECONDS = 45;
+async function tipBanner() {
+  const t = await json("/coach/tips").catch(() => null);
+  const last = t?.tips?.[t.tips.length - 1];
+  if (!last || (Date.now() - new Date(last.at)) / 1000 > TIP_SECONDS) return "";
+  return `<div class="tip"><small>${esc(last.clock)}</small>${esc(last.text)}</div>`;
+}
+
 async function showItems() {
   const s = await json("/items/suggest?top=5");
   if (!s) { $("main").innerHTML = `<div class="msg">Waiting for your hero…</div>`; return; }
   $("right").innerHTML = `<span class="gold">${s.gold}</span> gold`;
-  $("main").innerHTML = s.items.map((it, i) => `<div class="row"><span class="n">${i + 1}</span>
+  $("main").innerHTML = await tipBanner() + s.items.map((it, i) => `<div class="row"><span class="n">${i + 1}</span>
       <div><div class="name">${esc(it.name)}</div><div class="why">${esc(it.reasons.join(" · "))}</div></div>
       <span class="val">${it.can_afford ? `<span class="buy">BUY</span>` : `<span class="more">need ${it.remaining_cost - s.gold}</span>`}</span></div>`).join("")
     || `<div class="msg">No suggestions.</div>`;

@@ -96,6 +96,10 @@
   .coach .answer.err { background: #2c1a1a; border-color: #5a3030; color: #e5b3b3; }
   .coach .answer small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
   .buy { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; color: #0e1116; background: var(--accent); border-radius: 4px; padding: 0 6px; }
+  .tips { margin-top: 14px; }
+  .tips h3 { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .tips .tip { padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--panel-2); border-radius: 4px; margin-bottom: 4px; }
+  .tips .tip small { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
   .plan .section { margin-bottom: 8px; }
   .plan .section b { color: var(--accent); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
@@ -155,6 +159,7 @@
     <div class="panel" id="panel-items">
       <div class="coach" id="coach-items"><button data-coach="items">Ask the coach what to buy</button></div>
       <div id="items"><div class="empty">Waiting for your hero from Dota 2…</div></div>
+      <div class="tips" id="tips"></div>
     </div>
     <div class="panel" id="panel-plan">
       <div class="controls">
@@ -438,7 +443,15 @@ async function loadItems() {
       </div>`).join("") || `<div class="empty">No suggestions.</div>`}`;
 }
 
-setInterval(() => { if ($("panel-items").classList.contains("active")) loadItems(); }, 3000);
+// Live tips given in this match, newest first. They come at key moments: repeated deaths, Roshan, power spikes...
+async function loadTips() {
+  const t = await fetch("/coach/tips").then(r => r.json()).catch(() => null);
+  if (!t || !t.tips.length) { $("tips").innerHTML = ""; return; }
+  $("tips").innerHTML = `<h3>Coach tips this match</h3>` + t.tips.slice().reverse().map(x =>
+    `<div class="tip"><small>${esc(x.clock)}</small>${esc(x.text)}</div>`).join("");
+}
+
+setInterval(() => { if ($("panel-items").classList.contains("active")) { loadItems(); loadTips(); } }, 3000);
 
 // Shows the live game phase and your hero from Dota 2 (step 1), if the game is running.
 const PHASES = {
