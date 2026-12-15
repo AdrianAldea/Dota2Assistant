@@ -1,88 +1,149 @@
 # Dota2Assistant
 
-A real-time Dota 2 assistant that runs on your PC. It suggests **which hero to pick** against the enemy draft and **what item to buy next** during the game, explains why, and can sit on top of the game as a small overlay.
+A real-time Dota 2 assistant that runs on your Windows PC. It tells you **which hero to pick** against the enemy draft and **what item to buy next** during the game, explains why, and can sit on top of the game as a small overlay.
 
 - **Pick suggestions:** ranks every hero by how well it does against the enemy heroes, how strong it is in the current patch, and whether it's one of your heroes.
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
+- **Overlay:** a small always-on-top window over the game, with hotkeys and a tray icon.
+- **Automatic heroes:** once the match starts, the overlay recognizes all ten heroes from the bar at the top of the Dota screen and fills in your enemies and allies.
 - **Ask Claude (optional):** turns the suggestions into a short, readable tip.
-- **Overlay (Windows):** a small always-on-top app over the game, with hotkeys and a tray icon.
-- **Automatic heroes (Windows):** once the match starts, the overlay recognizes all heroes from the bar at the top of the Dota screen.
 
 ### Is it allowed?
 
-It reads the game only through Valve's official **Game State Integration (GSI)**: Dota 2 itself sends your match data to a local address. Hero and item statistics come from the public [OpenDota API](https://docs.opendota.com/). The overlay can also look at the hero bar on your screen, like a screenshot tool. Nothing reads, injects into or modifies the game's memory or files.
+It reads the game only through Valve's official **Game State Integration (GSI)**: Dota 2 itself sends your match data to a local address. Hero and item statistics come from the public [OpenDota API](https://docs.opendota.com/). The overlay also looks at the hero bar on your screen, like a screenshot tool. Nothing reads, injects into or modifies the game's memory or files.
 
 ---
 
 ## Contents
 
-1. [Requirements](#requirements)
-2. [One-time setup](#one-time-setup)
-3. [How to use it in a match](#how-to-use-it-in-a-match)
-4. [Optional extras](#optional-extras): Ask Claude, overlay, automatic enemy detection, phone or second screen
-5. [Configuration](#configuration)
-6. [How it works](#how-it-works)
-7. [API endpoints](#api-endpoints)
-8. [Testing without the game](#testing-without-the-game)
-9. [Troubleshooting](#troubleshooting)
-10. [Limitations](#limitations)
-11. [Project layout](#project-layout)
+**Part 1: Set it up once**
+1. [Install what you need](#step-1-install-what-you-need)
+2. [Download the code](#step-2-download-the-code)
+3. [Tell Dota 2 to send game data](#step-3-tell-dota-2-to-send-game-data)
+4. [Add the Dota 2 launch option](#step-4-add-the-dota-2-launch-option)
+5. [Set Dota 2 to borderless window](#step-5-set-dota-2-to-borderless-window)
+6. [Start the assistant and download hero data](#step-6-start-the-assistant-and-download-hero-data)
+7. [Build the overlay](#step-7-build-the-overlay)
+8. [Optional: your heroes and Ask Claude](#step-8-optional-your-heroes-and-ask-claude)
+
+**Part 2: Use it in every match**
+- [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [In the game](#in-the-game-what-to-buy) · [After the game](#after-the-game)
+
+**Part 3: Reference**
+- [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
 
 ---
 
-## Requirements
+# Part 1: Set it up once
 
-- Windows with Dota 2 installed through Steam. The API itself also runs on Linux and macOS; the overlay is Windows only.
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- An internet connection for the first download of hero data (about 5 minutes, then cached)
+You do these steps one time. It takes about 15 minutes, most of it waiting for the hero data to download.
 
-Optional:
-- An [Anthropic API key](https://platform.claude.com/) for **Ask Claude**
-- A [Steam Web API key](https://steamcommunity.com/dev/apikey) for **automatic enemy detection**
+## Step 1: Install what you need
 
----
+1. **Dota 2**, installed through Steam.
+2. **[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)** (x64 installer for Windows). It includes everything the assistant and the overlay need to run.
+3. **[Git for Windows](https://git-scm.com/download/win)**, to download the code. (Or use **Code → Download ZIP** on the GitHub page and unzip it.)
+4. **Microsoft Edge WebView2**, which the overlay uses to draw its window. It is already part of Windows 10 and 11; if it was removed, get it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-## One-time setup
+To check the .NET install, open **PowerShell** (Start menu → type `PowerShell`) and run:
 
-### 1. Get the code
+```powershell
+dotnet --version
+```
 
-```bash
+It should print a number that starts with `10.`.
+
+## Step 2: Download the code
+
+In PowerShell, go to the folder where you keep projects and clone the repository:
+
+```powershell
+cd $HOME\source\repos
 git clone https://github.com/AdrianAldea/Dota2Assistant.git
 cd Dota2Assistant
 dotnet test
 ```
 
-All tests should pass.
+`dotnet test` builds everything and runs the tests. The last line should say **Passed!**. All the commands below are run from this `Dota2Assistant` folder.
 
-### 2. Tell Dota 2 to send game data
+## Step 3: Tell Dota 2 to send game data
 
-Copy `gsi/gamestate_integration_dota2assistant.cfg` into:
+Dota 2 sends live game data only to programs listed in a config file in its own folder.
 
-```
-C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\dota\cfg\gamestate_integration\
-```
+1. Find the Dota 2 folder: in Steam, right-click **Dota 2** → **Manage** → **Browse local files**. Usually it is `C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta`.
+2. In it, open `game\dota\cfg`. Create a folder named `gamestate_integration` there if it doesn't exist.
+3. Copy `gsi\gamestate_integration_dota2assistant.cfg` from this repository into that folder.
 
-Create the `gamestate_integration` folder if it doesn't exist. If Steam is installed somewhere else, use that path instead.
+Or do all of it in PowerShell from the repository folder (change the path if Steam is somewhere else):
 
-### 3. Add the launch option
-
-In Steam, right-click **Dota 2** → **Properties** → **General** → **Launch options**, and add:
-
-```
--gamestateintegration
+```powershell
+$cfg = "C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\dota\cfg\gamestate_integration"
+New-Item -ItemType Directory -Force $cfg
+Copy-Item gsi\gamestate_integration_dota2assistant.cfg $cfg
 ```
 
-### 4. Start the assistant and let it download hero data
+The file ends up at `...\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2assistant.cfg`.
 
-```bash
+## Step 4: Add the Dota 2 launch option
+
+1. In Steam, right-click **Dota 2** → **Properties** → **General**.
+2. In **Launch options**, add:
+
+   ```
+   -gamestateintegration
+   ```
+
+   If something is already there, add it at the end with a space in between.
+
+Dota reads the config file only when it starts, so restart Dota 2 if it was running.
+
+## Step 5: Set Dota 2 to borderless window
+
+Nothing can draw over a game in exclusive fullscreen, so the overlay needs borderless mode:
+
+In Dota 2, open **Settings → Video** and set **Display mode** to **Borderless window**.
+
+You can skip this if you only use the draft page in a browser on a second monitor or phone.
+
+## Step 6: Start the assistant and download hero data
+
+The assistant is a small local web server. Start it from the repository folder:
+
+```powershell
 dotnet run --project src/Dota2Assistant.Api
 ```
 
-The first start downloads hero stats, matchups and item builds from OpenDota. It takes about **5 minutes** and you'll see progress in the console. Open http://localhost:5050/data/status to watch it. After that the data is cached and loads instantly; it refreshes itself once a day.
+Leave this window open while you play. To stop the assistant, press **Ctrl+C** in it.
 
-### 5. (Optional) Set your comfort heroes
+The first time, it downloads hero stats, matchups and item builds from OpenDota. This takes **about 5 minutes**, and the window shows the progress. You can also open http://localhost:5050/data/status in your browser to watch it. Once it's done, the data is saved in `%LOCALAPPDATA%\Dota2Assistant\dota-data.json`, loads instantly on the next start, and refreshes itself once a day.
 
-Edit `src/Dota2Assistant.Api/appsettings.json`:
+When it's ready, open **http://localhost:5050**. You should see the draft page with all heroes.
+
+Quick check that Dota 2 is connected: start Dota 2. Within a few seconds the pill at the top of the draft page changes from **No game detected** to **In menus**. If it doesn't, see [Troubleshooting](#troubleshooting).
+
+## Step 7: Build the overlay
+
+With PowerShell in the repository folder:
+
+```powershell
+dotnet publish src/Dota2Assistant.Overlay -c Release
+```
+
+This makes a single file:
+
+```
+src\Dota2Assistant.Overlay\bin\Release\net10.0-windows\win-x64\publish\Dota2Assistant.Overlay.exe
+```
+
+Copy it anywhere you like, or right-click it → **Show more options** → **Send to** → **Desktop (create shortcut)**. Double-click it to start the overlay. A small window appears in the top-right corner, and a gold **D2** icon appears in the system tray (click the **^** next to the clock if you don't see it). If the assistant isn't running yet, the overlay says it's waiting and loads by itself once the assistant starts.
+
+The first time the overlay sees Dota 2 in a match, it downloads the hero portraits it needs to recognize heroes (to `%LOCALAPPDATA%\Dota2Assistant\portraits`). After that it works offline.
+
+You can also run the overlay without building the .exe: `dotnet run --project src/Dota2Assistant.Overlay`.
+
+## Step 8: Optional: your heroes and Ask Claude
+
+**Your heroes.** Heroes you play well get a small bonus in pick suggestions and a ★. Type them in the **Your heroes** box on the draft page (for example `Axe, Lion, Juggernaut`); your browser remembers them. To make them the default everywhere, including the overlay, set them in `src/Dota2Assistant.Api/appsettings.json`:
 
 ```json
 "Draft": {
@@ -90,93 +151,91 @@ Edit `src/Dota2Assistant.Api/appsettings.json`:
 }
 ```
 
-They get a small bonus in pick suggestions and a ★. You can also type them on the draft page; that is remembered in your browser.
-
----
-
-## How to use it in a match
-
-### Before you queue
-
-1. Start the assistant: `dotnet run --project src/Dota2Assistant.Api`
-2. Open **http://localhost:5050** in your browser (second monitor, phone, or Alt-Tab).
-3. Optional: start the overlay too, see [Overlay](#overlay-windows).
-4. Start Dota 2. The header of the page shows **In menus** once the game connects.
-
-### Hero selection: get pick suggestions
-
-The page shows the **Picks** tab. As heroes get picked:
-
-1. Click the **Enemies** row (it's selected by default) and add each enemy hero:
-   - type part of the name and press **Enter**, or
-   - click the hero in the grid.
-2. Add your teammates' heroes in **Your team**, and banned heroes in **Bans**. Press **Tab** to switch rows. Click a hero in a row to remove it.
-3. The suggestions on the right update instantly. Each one shows:
-   - a **score**: the total advantage it gives you against these enemies;
-   - a reason, like *"good vs Anti-Mage (+13.2%), Medusa (+11.4%); weak vs Invoker (−2.9%)"*;
-   - click a suggestion to see its win rate against each enemy.
-4. Narrow it down with **Role** (Carry, Support...) and **Your heroes**.
-5. Optional: click **Ask Claude which to pick** for a short recommendation.
-
-With [automatic detection](#automatic-enemy-detection-experimental) turned on, the enemy and ally rows fill in by themselves.
-
-### In the game: get item suggestions
-
-When the game starts, the page switches to the **Items** tab by itself and updates every 3 seconds. It shows:
-
-- your hero, the stage of the game and your gold;
-- what the enemies bring (invisible, magic damage, disables...);
-- the next items to buy, best first, with:
-  - why: *"vs Riki (silences), Lion (magic damage, disables) · popular late item on Axe"*;
-  - what it costs **after the components you already have**;
-  - **BUY NOW** if you can afford it, otherwise how much gold you still need.
-
-Items you already have, and the parts they're built from, are never suggested.
-
-Optional: click **Ask Claude what to buy** for a short tip.
-
-The item suggestions use the enemies from the draft, so enter them during hero selection, or turn on automatic detection.
-
-### After the game
-
-Click **Reset draft** before the next match. The assistant can stay running between games.
-
----
-
-## Optional extras
-
-### Ask Claude
-
-The **Ask Claude** buttons turn the suggestions into a 2–4 sentence tip, for example: *"Pick Necrophos: his heal-blocking ult and sustain punish Anti-Mage and Medusa."*
-
-- The assistant still calculates everything itself. Claude only gets those numbers and is told not to invent statistics.
-- It runs only when you click. Asking the same thing again is answered from a cache, so the cost is very small. The default model is Claude Haiku.
+**Ask Claude.** The **Ask Claude** buttons turn the suggestions into a 2–4 sentence tip, for example: *"Pick Necrophos: his heal-blocking ult and sustain punish Anti-Mage and Medusa."* The assistant still calculates everything itself; Claude only gets those numbers and is told not to invent statistics. It runs only when you click, and asking the same thing again is answered from a cache, so the cost is very small. The default model is Claude Haiku.
 
 To turn it on, get an API key from the [Claude Console](https://platform.claude.com/) and store it outside the repository:
 
-```bash
+```powershell
 dotnet user-secrets set "Anthropic:ApiKey" "sk-ant-..." --project src/Dota2Assistant.Api
 ```
 
-Or set the `ANTHROPIC_API_KEY` environment variable. Restart the assistant afterwards.
+Or set the `ANTHROPIC_API_KEY` environment variable. Restart the assistant afterwards. User secrets are read when you start the assistant with `dotnet run` as in step 6.
 
-### Overlay (Windows)
+Setup is done.
 
-A small native app that stays on top of Dota 2. It shows the top picks during hero selection and the top items during the game, and switches by itself. It never takes focus from the game, has a tray icon, and remembers where you put it.
+---
 
-1. In Dota 2, go to **Settings → Video** and set **Display mode** to **Borderless window**. Nothing can draw over exclusive fullscreen.
-2. Build the overlay once:
+# Part 2: Use it in every match
 
-   ```bash
-   dotnet publish src/Dota2Assistant.Overlay -c Release
+## Before you queue
+
+1. Open PowerShell in the repository folder and start the assistant:
+
+   ```powershell
+   dotnet run --project src/Dota2Assistant.Api
    ```
 
-   This makes a single file, `src/Dota2Assistant.Overlay/bin/Release/net10.0-windows/win-x64/publish/Dota2Assistant.Overlay.exe`. Copy it anywhere you like, or pin a shortcut to it.
-3. With the assistant running, double-click **Dota2Assistant.Overlay.exe**. A small window appears in the top-right corner and a **D2** icon appears in the system tray. If the assistant isn't running yet, the overlay waits for it and loads by itself once it starts.
+2. Start the overlay (double-click **Dota2Assistant.Overlay.exe**), or open **http://localhost:5050** on a second monitor, a phone, or with Alt+Tab. You can use both.
+3. Start Dota 2. The draft page shows **In menus** and the overlay shows the game phase once Dota connects.
+4. Queue as usual.
 
-You can also run it without building the .exe: `dotnet run --project src/Dota2Assistant.Overlay`.
+## During hero selection: pick a hero
 
-**Using it during a match**
+The assistant can't see the hero selection screen yet, so during the draft you **add the heroes yourself** on the draft page:
+
+1. Open the draft page: **http://localhost:5050**, or click **Add heroes** / **Edit** in the overlay, or right-click the tray icon → **Open draft page**.
+2. The **Enemies** row is selected. Add each enemy hero as they're picked:
+   - type part of the name and press **Enter**, or
+   - click the hero in the grid.
+   After the fifth enemy, it moves on to **Your team** by itself.
+3. Add your teammates' heroes in **Your team** and banned heroes in **Bans**. Press **Tab** in the search box to switch rows, or click a row. Click a hero in a row to remove it.
+4. The suggestions on the right update instantly. Each one shows:
+   - a **score**: the total advantage it gives you against these enemies;
+   - a reason, like *"good vs Anti-Mage (+13.2%), Medusa (+11.4%); weak vs Invoker (−2.9%)"*;
+   - click a suggestion to see its win rate against each enemy.
+5. Narrow them down with **Role** (Carry, Support...) and **Your heroes**.
+6. Optional: click **Ask Claude which to pick** for a short recommendation.
+
+The overlay shows the top 6 picks for the same draft.
+
+You don't have to enter every hero: once the match starts, the overlay fills in all of them from the screen (see the next section). Entering the enemies during the draft gets you pick suggestions; the rest is automatic.
+
+## In the game: what to buy
+
+When the game starts, the draft page switches to the **Items** tab and the overlay switches to items, both by themselves. They update every few seconds.
+
+1. **Click on the Dota 2 window** so it's the active window. While the overlay runs and Dota is active, it reads the hero bar at the top of the screen every 4 seconds and fills in **Enemies** and **Your team**. The draft page and the overlay update by themselves. (Keep the overlay away from that bar so it doesn't cover the portraits.)
+2. Look at the overlay or the **Items** tab. It shows:
+   - your hero, the stage of the game and your gold;
+   - what the enemies bring (invisible, magic damage, disables...);
+   - the next items to buy, best first, with why: *"vs Riki (silences), Lion (magic damage, disables) · popular late item on Axe"*;
+   - what each costs **after the components you already have**;
+   - **BUY NOW** / **BUY** if you can afford it, otherwise how much gold you still need.
+3. Items you already have, and the parts they're built from, are never suggested.
+4. Optional: click **Ask Claude what to buy** on the draft page for a short tip.
+
+While you play:
+
+| Do this | To |
+|---|---|
+| **Ctrl+Alt+O** | Show or hide the overlay |
+| **Ctrl+Alt+C** | Turn click-through on or off. When it's on, your clicks go to the game and the bar on top turns gold. |
+
+If a hero was recognized wrong, fix it on the draft page. Your change stays until a new hero shows up on screen.
+
+## After the game
+
+Click **Reset draft** on the draft page before the next match, if you entered heroes by hand. Heroes recognized from the screen are replaced by themselves in the next match. The assistant and the overlay can stay running between games.
+
+When you're done for the day: right-click the tray icon → **Exit** to close the overlay, and press **Ctrl+C** in the assistant's PowerShell window.
+
+---
+
+# Part 3: Reference
+
+## Overlay controls and options
+
+A small native app that stays on top of Dota 2. It shows the top picks during hero selection and the top items during the game, and switches by itself. It never takes focus from the game, stays out of the taskbar and Alt+Tab, and remembers where you put it.
 
 | Do this | To |
 |---|---|
@@ -184,13 +243,15 @@ You can also run it without building the .exe: `dotnet run --project src/Dota2As
 | **Ctrl+Alt+C** | Turn click-through on or off. When it's on, your clicks go to the game and the bar on top turns gold. |
 | Drag the thin bar on top | Move the overlay (click-through must be off) |
 | Drag the bottom-right corner | Resize it |
-| Right-click the tray icon | Show or hide, click-through, opacity, open the draft page, reload, reset position, exit |
+| Click **–** on the bar | Hide it (Ctrl+Alt+O or the tray icon brings it back) |
+| Double-click the tray icon | Show or hide |
+| Right-click the tray icon | Show or hide, click-through, opacity, recognize heroes on screen, open the draft page, reload, reset position, exit |
 
-Position, size, opacity and click-through are saved to `%LOCALAPPDATA%\Dota2Assistant\overlay.json` and used next time.
+If another app already uses one of the hotkeys, the overlay says so in a tray notification; use the tray menu instead.
 
-The overlay shows the page in Microsoft Edge WebView2, which comes with Windows 10 and 11. The .exe needs the .NET 10 Desktop Runtime, which the .NET 10 SDK already includes.
+Position, size, opacity, click-through and hero recognition are saved to `%LOCALAPPDATA%\Dota2Assistant\overlay.json` and used next time.
 
-**Options** (they override the saved settings, for example in a shortcut's target):
+**Options** (they override the saved settings, for example in a shortcut's **Target** box):
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -203,7 +264,7 @@ The overlay shows the page in Microsoft Edge WebView2, which comes with Windows 
 
 Example: `Dota2Assistant.Overlay.exe --opacity 0.75 --x 20 --y 300 --click-through`
 
-### Automatic heroes from the screen
+## Automatic heroes from the screen
 
 While the overlay runs and Dota 2 is the active window, it looks at the bar with the ten hero portraits at the top of the screen every 4 seconds, recognizes the heroes, and fills in **Enemies** and **Your team**. It's on by default; turn it off with **Recognize heroes on screen** in the tray menu.
 
@@ -211,12 +272,13 @@ While the overlay runs and Dota 2 is the active window, it looks at the bar with
 - It knows which side is yours from Dota's game data, or from the marks under your allies' portraits (the ultimate diamond, or health bars). Without the game data, it can take until your team has ultimates.
 - If you correct a hero on the draft page, your change stays until a new hero shows up.
 - Heroes with a special portrait (some arcanas and personas) may not be recognized. Add those yourself.
+- The overlay must not cover the hero bar, or it sees itself instead of the portraits.
 - Pictures are compared on your PC and not stored or sent anywhere. http://localhost:5050/detect/screen shows the last reading.
 - Setting `"SavePickScreens": true` in `%LOCALAPPDATA%\Dota2Assistant\overlay.json` keeps the last 12 screenshots of hero selection in the `pick-screens` folder next to it, to develop recognition for that screen. It's off by default.
 
-### Automatic enemy detection (experimental)
+## Automatic enemy detection (experimental)
 
-Another way to fill in the enemies, without the overlay:
+Another way to fill in the heroes, without the overlay:
 
 1. When you join a match, Dota writes the game server's ID to `game/dota/server_log.txt`.
 2. The assistant sends that ID to Valve's realtime match stats (Steam Web API), which list each player's hero and team.
@@ -224,26 +286,33 @@ Another way to fill in the enemies, without the overlay:
 
 To turn it on, get a key at https://steamcommunity.com/dev/apikey and run:
 
-```bash
+```powershell
 dotnet user-secrets set "Detection:Enabled" "true" --project src/Dota2Assistant.Api
 dotnet user-secrets set "Detection:SteamApiKey" "YOUR_KEY" --project src/Dota2Assistant.Api
 ```
 
 If Dota isn't in the default Steam folder, also set `Detection:DotaPath` to the folder that contains `game`.
 
-**Experimental:** Valve doesn't document this API for public matches, and it hasn't been checked in a real match yet. During a match, open http://localhost:5050/detect/status to see what it found, including the start of Valve's raw response. It doesn't work in local bot games, which have no game server. Typing heroes on the page always works.
+**Experimental:** Valve doesn't document this API for public matches, and it hasn't been checked in a real match yet. During a match, open http://localhost:5050/detect/status to see what it found, including the start of Valve's raw response. It doesn't work in local bot games, which have no game server. Recognition from the screen and typing heroes on the page always work.
 
-### Using a phone or second screen
+## Using a phone or second screen
 
 The pages work on any device on your home network:
 
 1. In `src/Dota2Assistant.Api/appsettings.json`, change `"Urls"` to `"http://0.0.0.0:5050"`. Leave the address in the Dota cfg file as `localhost`.
-2. Allow port 5050 through Windows Firewall when Windows asks.
+2. Restart the assistant and allow port 5050 through Windows Firewall when Windows asks.
 3. On the phone, open `http://<your PC's IP>:5050`, or `/overlay.html` for the compact view. Find the IP with `ipconfig`.
 
 The assistant has no login, so only do this on a network you trust.
 
----
+## Updating to a newer version
+
+```powershell
+git pull
+dotnet publish src/Dota2Assistant.Overlay -c Release
+```
+
+Close the overlay before publishing (Windows can't replace a running .exe), then copy the new .exe over the old one if you moved it. The assistant needs no extra step: `dotnet run` builds the latest code. Your settings, cached data and secrets are stored outside the repository and are kept.
 
 ## Configuration
 
@@ -277,6 +346,7 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 Dota 2 ──(GSI: your hero, gold, items, game phase)──► Dota2Assistant.Api ◄── OpenDota (hero stats, matchups,
                                                           │                   item builds; cached daily)
 server_log.txt + Steam realtime stats ──(enemies)────────►│◄── Claude API (only when you click Ask Claude)
+overlay: hero bar on screen ──(all ten heroes)───────────►│
                                                           │
                               draft page (/)  ◄───────────┼───────────►  overlay (/overlay.html)
 ```
@@ -344,13 +414,15 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 |---|---|
 | The header says **Waiting for Dota 2** or **No game detected** | The cfg file is in `...\dota\cfg\gamestate_integration\`, the launch option `-gamestateintegration` is set, and Dota was **restarted** afterwards: it reads the cfg only at startup. |
 | The console says *Rejected GSI payload with a wrong or missing auth token* | The token in the cfg file and `Gsi:AuthToken` must be identical. |
-| **Hero data is still downloading** | The first download takes about 5 minutes. See http://localhost:5050/data/status. If OpenDota limits you, the assistant retries every 10 minutes; an `OpenDota:ApiKey` helps. |
+| **Hero data is still downloading** | The first download takes about 5 minutes. See http://localhost:5050/data/status. If OpenDota limits you, the assistant keeps the data it had and tries again in 10 minutes; an `OpenDota:ApiKey` helps. |
 | Hero or item pictures are missing | They load from Valve's image server, which needs internet access. Names still show. |
 | No counter items on the Items tab | Enter the enemy heroes on the Picks tab, or turn on automatic detection. |
 | The overlay window doesn't show over the game | Set Dota's display mode to **Borderless window**. Press **Ctrl+Alt+O** in case it's hidden. |
 | I can't click or move the overlay | Click-through is on (the bar on top is gold). Press **Ctrl+Alt+C** or use the tray menu. |
 | The overlay is off screen | Right-click the tray icon → **Reset position and size**, or start it with `--reset`. |
 | **Ask Claude** shows an error | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
+| The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), the match must have started (not hero selection), and the overlay must not cover the hero bar at the top. Check **Recognize heroes on screen** in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
+| `dotnet` is not recognized | Install the .NET 10 SDK (step 1) and open a new PowerShell window. |
 | Automatic detection finds nothing | Open http://localhost:5050/detect/status. It says what step it's stuck on and shows Valve's response. It doesn't work in bot games. |
 | Port 5050 is already in use | Change `Urls` in `appsettings.json` **and** the `uri` in the Dota cfg file, then restart Dota. |
 
@@ -359,7 +431,6 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 ## Limitations
 
 - As a player, GSI reports only **your own** hero, items and stats. The overlay recognizes the other heroes on screen once the match starts; during hero selection, enter them on the page.
-- The draft must be entered as it happens. The assistant doesn't see the in-game draft screen.
 - How well a hero pairs with your teammates isn't scored yet.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.
 - Matchup data is based on a few hundred high-level games per pair: a good signal, not a guarantee.
@@ -379,7 +450,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen.
 
 ## License
 

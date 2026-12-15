@@ -198,11 +198,12 @@ async function loadHeroes() {
   const saved = store.get("d2a.draft", null);
   if (saved) for (const k of ORDER) state.draft[k] = (saved[k] || []).filter(id => state.byId.has(id));
 
-  // Heroes detected while this page was closed win over the draft it remembers.
+  // The assistant's draft (detected, or entered on another device or tab) wins over the one this browser remembers,
+  // which may be from an earlier match. The remembered one is only used after the assistant restarted.
   const server = await fetch("/draft/current").then(r => r.json()).catch(() => null);
-  if (server?.source === "detected") {
-    state.draft.enemies = server.enemies.map(Number).filter(id => state.byId.has(id));
-    state.draft.allies = server.allies.map(Number).filter(id => state.byId.has(id));
+  if (server && ORDER.some(k => server[k]?.length)) {
+    for (const k of ORDER) state.draft[k] = (server[k] || []).map(Number).filter(id => state.byId.has(id));
+    adoptedAt = server.updated_at;
   }
 
   renderGrid();
