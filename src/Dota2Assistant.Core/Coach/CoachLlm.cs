@@ -37,5 +37,8 @@ public sealed class CoachOptions
     /// <summary>At least this long between two tips, so they never spam you. Urgent tips may come after a third of it.</summary>
     public int TipIntervalSeconds { get; set; } = 120;
 
+    /// <summary>Review each match by itself after it ends (needs OpenDota to have it, usually a few minutes).</summary>
+    public bool AutoReview { get; set; } = true;
+
     public bool UseClaude => string.Equals(Provider?.Trim(), "Claude", StringComparison.OrdinalIgnoreCase);
 }

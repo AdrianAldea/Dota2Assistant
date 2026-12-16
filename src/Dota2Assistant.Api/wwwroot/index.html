@@ -100,6 +100,12 @@
   .tips h3 { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
   .tips .tip { padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--panel-2); border-radius: 4px; margin-bottom: 4px; }
   .tips .tip small { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+  .review { padding: 10px 12px; border-radius: 8px; background: var(--panel-2); margin-bottom: 8px; }
+  .review .head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+  .review .head .won { color: #5bbf6a; } .review .head .lost { color: #d9534f; }
+  .review .head small { color: var(--muted); margin-left: auto; }
+  .review p { margin: 4px 0; line-height: 1.45; }
+  .review p b { color: var(--accent); }
   .plan .section { margin-bottom: 8px; }
   .plan .section b { color: var(--accent); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
@@ -138,6 +144,7 @@
       <button class="tab active" data-tab="picks">Picks</button>
       <button class="tab" data-tab="items">Items</button>
       <button class="tab" data-tab="plan">Game plan</button>
+      <button class="tab" data-tab="reviews">Reviews</button>
     </div>
     <div class="panel active" id="panel-picks">
     <div class="controls">
@@ -169,6 +176,15 @@
       </div>
       <p class="hint">Uses the enemies and teammates from the draft. Best once all picks are in.</p>
       <div class="coach plan" id="coach-plan"><button id="planBtn">Get game plan</button></div>
+    </div>
+    <div class="panel" id="panel-reviews">
+      <p class="hint">Each match is reviewed by itself a few minutes after it ends, once OpenDota has it. You can also review any match by its id.</p>
+      <div class="controls">
+        <label>Match id <input id="reviewMatch" type="text" placeholder="last match"></label>
+        <label>Your hero (other matches) <input id="reviewHero" type="text" placeholder="e.g. Axe"></label>
+      </div>
+      <div class="coach" id="coach-review"><button id="reviewBtn">Review match</button></div>
+      <div id="reviews"><div class="empty">No reviews yet.</div></div>
     </div>
   </section>
 </main>
@@ -413,11 +429,48 @@ async function askPlan() {
 }
 $("planBtn").addEventListener("click", askPlan);
 
+// ---- Reviews tab: saved reviews, the ones still waiting, and "review a match now" ----
+function reviewHtml(r) {
+  // Each line is "Problem: … Fix: …" or "Habit: …"; the labels are highlighted.
+  const lines = r.text.split("\n").map(l => `<p>${esc(l).replace(/^(Problem|Fix|Habit):|\s(Fix):/g, m => `<b>${m}</b>`)}</p>`).join("");
+  return `<div class="review"><div class="head"><strong>${esc(r.hero)}</strong>
+    <span class="${r.won ? "won" : "lost"}">${r.won ? "Won" : "Lost"}</span>
+    <small>match ${r.match_id} · ${new Date(r.played_at).toLocaleString()}${r.parsed ? "" : " · basic stats only"}</small></div>${lines}</div>`;
+}
+
+async function loadReviews() {
+  const d = await fetch("/coach/reviews").then(r => r.json()).catch(() => null);
+  if (!d) return;
+  const pending = d.pending.map(p => `<div class="empty">Match ${p.match_id}: ${esc(p.status)}…</div>`).join("");
+  $("reviews").innerHTML = pending + (d.reviews.map(reviewHtml).join("") || (pending ? "" : `<div class="empty">No reviews yet.</div>`));
+}
+
+async function reviewNow() {
+  const box = $("coach-review"), btn = $("reviewBtn");
+  box.querySelector(".answer")?.remove();
+  btn.disabled = true; btn.textContent = "Reviewing… (up to a minute)";
+  try {
+    const id = $("reviewMatch").value.trim();
+    const res = await fetch("/coach/review", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ match_id: id ? Number(id) : null, hero: $("reviewHero").value.trim() || null }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) await loadReviews();
+    else {
+      const div = document.createElement("div");
+      div.className = "answer err";
+      div.textContent = body.detail || body.message || `Request failed (${res.status})`;
+      box.append(div);
+    }
+  } finally { btn.disabled = false; btn.textContent = "Review match"; }
+}
+$("reviewBtn").addEventListener("click", reviewNow);
+
 // ---- Items tab ----
 function showTab(name) {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
   document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-" + name));
   if (name === "items") loadItems();
+  if (name === "reviews") loadReviews();
 }
 
 async function loadItems() {
@@ -452,6 +505,7 @@ async function loadTips() {
 }
 
 setInterval(() => { if ($("panel-items").classList.contains("active")) { loadItems(); loadTips(); } }, 3000);
+setInterval(() => { if ($("panel-reviews").classList.contains("active")) loadReviews(); }, 15000);
 
 // Shows the live game phase and your hero from Dota 2 (step 1), if the game is running.
 const PHASES = {

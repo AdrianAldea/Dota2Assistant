@@ -6,7 +6,7 @@ A real-time Dota 2 assistant that runs on your Windows PC. It tells you **which 
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Overlay:** a small always-on-top window over the game, with hotkeys and a tray icon.
 - **Automatic heroes:** the overlay recognizes the heroes at the top of the Dota screen, during hero selection and in the game, and fills in your enemies and allies.
-- **AI coach (free, runs on your PC):** a local AI model writes a **game plan** for your draft (lane, power spikes, when to fight, who to focus), gives **live tips** at key moments of the match (repeated deaths, Roshan, power spikes, buyback), and turns the suggestions into short tips. Claude can be used instead with an API key.
+- **AI coach (free, runs on your PC):** a local AI model writes a **game plan** for your draft (lane, power spikes, when to fight, who to focus), gives **live tips** at key moments of the match (repeated deaths, Roshan, power spikes, buyback), **reviews each match** afterwards with 3 to 5 concrete things to fix, and turns the suggestions into short tips. Claude can be used instead with an API key.
 
 ### Is it allowed?
 
@@ -278,7 +278,15 @@ If a hero was recognized wrong, fix it on the draft page. Your change stays unti
 
 ## After the game
 
-Nothing to do: the draft clears itself when your next match starts. (**Reset draft** on the draft page clears it by hand.) The assistant and the overlay can stay running between games.
+**Your match review.** A few minutes after the game, the coach reviews it by itself and saves it to the **Reviews** tab of the draft page. It gives 3 to 5 lines like *"Problem: Lion killed you 5 times. Fix: buy Black King Bar before 20 minutes."*, ordered by how much they cost the game. It also reads your earlier reviews, and adds a **Habit:** line when the same problem keeps coming back.
+
+The stats come from [OpenDota](https://www.opendota.com/), which needs a few minutes to get the match and longer to parse the replay. The parsed replay adds who killed you, last hits at 10 minutes, time spent dead and item timings. The assistant asks OpenDota to parse it, waits up to 20 minutes, and then reviews with whatever stats are there. Keep the assistant running after the game for that, or review any match later: enter its id on the **Reviews** tab and click **Review match**.
+
+For OpenDota to find you, turn on **Expose Public Match Data** in Dota 2 (Settings → Options → Social). If it's off, the assistant finds you by your hero instead, which works for the match you just played. For an older match, type your hero next to the match id.
+
+Reviews are saved in `%LOCALAPPDATA%\Dota2Assistant\reviews.json`.
+
+Nothing else to do: the draft clears itself when your next match starts. (**Reset draft** on the draft page clears it by hand.) The assistant and the overlay can stay running between games.
 
 When you're done for the day: right-click the tray icon → **Exit** to close the overlay, and press **Ctrl+C** in the assistant's PowerShell window.
 
@@ -385,6 +393,7 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `Draft:PriorGames` | `40` | How much to distrust matchups with few games. |
 | `Coach:Provider` | `Ollama` | Which AI the coach uses: `Ollama` (free, local) or `Claude` (needs an API key). |
 | `Coach:LiveTips` | `true` | Short tips during the match at key moments. |
+| `Coach:AutoReview` | `true` | Review each match by itself after it ends. |
 | `Coach:TipIntervalSeconds` | `120` | At least this long between two tips. Urgent tips (deaths, Roshan) may come after a third of it. |
 | `Ollama:BaseUrl` | `http://localhost:11434/` | Where Ollama runs. |
 | `Ollama:Model` | `qwen3:8b` | Local model for tips. Download it with `ollama pull`. |
@@ -461,6 +470,8 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/coach/status` | Which AI the coach uses (Ollama or Claude) and whether it is set up |
 | POST | `/coach/draft` | The coach's pick advice (same body as `/draft/suggest`) |
 | GET | `/coach/items` | The coach's item advice for the live game |
+| GET | `/coach/reviews` | Saved match reviews, newest first, and matches still waiting for OpenDota |
+| POST | `/coach/review` | Review a match now. Body `{"match_id": 8123456789, "hero": "Axe"}`, or empty for your last match |
 | GET | `/coach/tips` | Live tips given in this match, and the Roshan kills seen |
 | POST | `/coach/plan` | Game plan. Body `{"hero":"Monkey King","enemies":["Shadow Fiend"],"allies":[]}`; leave fields out to use your hero from Dota 2 and the saved draft |
 | GET | `/detect/status` | What automatic enemy detection last saw |
@@ -490,6 +501,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | The overlay is off screen | Right-click the tray icon → **Reset position and size**, or start it with `--reset`. |
 | The coach says **Ollama is not reachable** | Start Ollama from the Start menu (it then sits in the system tray) and try again. |
 | The coach says **the model is not downloaded yet** | Run the `ollama pull ...` command from the message. |
+| No review after the game | Open the **Reviews** tab: it says what each match is waiting for. OpenDota can take 10 to 20 minutes on busy days. If it says you weren't found, turn on **Expose Public Match Data** or type your hero. |
 | No Roshan tips | Copy the cfg file again (it now has `"events" "1"`) and restart Dota 2. http://localhost:5050/coach/tips lists the Roshan kills the assistant saw. |
 | No live tips at all | Tips come only during the match (after the horn) and at most every 2 minutes. Check `Coach:LiveTips` and the assistant's console: each tip is logged as *Live tip at 12:30*. |
 | The game plan takes very long | The first question loads the model into video memory. If it stays slow, run `ollama ps`: the **PROCESSOR** column should say `100% GPU`. |
@@ -524,7 +536,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews.
 
 ## License
 

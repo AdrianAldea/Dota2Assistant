@@ -19,6 +19,43 @@ public static class CoachPrompts
         Be direct and practical: what to do and why.
         """;
 
+    /// <summary>For post-match reviews: concrete mistakes with a fix each.</summary>
+    public const string ReviewSystem = """
+        You are an experienced Dota 2 coach reviewing one of the player's matches.
+        You get stats our code read from the match, and short summaries of the player's earlier reviews.
+        Use only these facts plus general Dota knowledge. Never invent numbers or events that are not in the facts.
+        Write 3 to 5 lines. Each line is one concrete mistake or weak spot and how to fix it next game,
+        in the form "Problem: ... Fix: ...". Order them by how much they cost the game.
+        If the earlier reviews show the same problem again, add one last line starting with "Habit:" that names it.
+        If the match went well, the lines can be about what to keep doing, still with a concrete next step.
+        Plain text, no markdown, no other lines.
+        """;
+
+    /// <summary>The facts of one match, plus up to 5 earlier reviews so the model can spot habits.</summary>
+    public static string ForReview(MatchFacts facts, IEnumerable<MatchReviewRecord> earlier)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("This match:");
+        foreach (var line in facts.Lines) sb.AppendLine("- " + line);
+
+        var history = earlier.Where(r => r.MatchId != facts.MatchId).Take(5).ToList();
+        if (history.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("My earlier reviews, newest first:");
+            foreach (var r in history)
+            {
+                // Only the first line of each point keeps the prompt short for small local models.
+                var points = r.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(5);
+                sb.AppendLine($"- {r.Hero}, {(r.Won ? "won" : "lost")}: {string.Join(" | ", points)}");
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("Review my match.");
+        return sb.ToString();
+    }
+
     /// <summary>For live tips: one sentence the player can read in a second while playing.</summary>
     public const string LiveSystem = """
         You are a Dota 2 coach giving a live tip during a match. The player reads it in one glance while playing.

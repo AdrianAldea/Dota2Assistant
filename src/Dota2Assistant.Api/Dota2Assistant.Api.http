@@ -77,3 +77,12 @@ Content-Type: application/json
 
 ### Live tips given in this match
 GET {{host}}/coach/tips
+
+### Saved match reviews and the ones waiting for OpenDota
+GET {{host}}/coach/reviews
+
+### Review a match now (empty body = your last match)
+POST {{host}}/coach/review
+Content-Type: application/json
+
+{ "match_id": 8123456789, "hero": "Axe" }
