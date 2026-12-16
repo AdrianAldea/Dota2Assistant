@@ -48,6 +48,10 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
     public Task<OdItemPopularity> GetItemPopularityAsync(int heroId, CancellationToken ct) =>
         GetAsync<OdItemPopularity>($"heroes/{heroId}/itemPopularity", ct);
 
+    /// <summary>Every hero's abilities, keyed by hero name (npc_dota_hero_antimage). Used to recognize a selected enemy on screen.</summary>
+    public Task<Dictionary<string, OdHeroAbilities>> GetHeroAbilitiesAsync(CancellationToken ct) =>
+        GetAsync<Dictionary<string, OdHeroAbilities>>("constants/hero_abilities", ct);
+
     /// <summary>Your games per hero over the last <paramref name="days"/> days. Empty when the profile is private.</summary>
     public Task<List<OdPlayerHero>> GetPlayerHeroesAsync(long accountId, int days, CancellationToken ct) =>
         GetAsync<List<OdPlayerHero>>($"players/{accountId}/heroes?date={days}", ct);

@@ -13,7 +13,7 @@ public static class ItemEndpoints
         // query parameters override, which is handy for testing without the game:
         //   /items/suggest?hero=axe&gold=2500&time=900&owned=item_blink,item_phase_boots&enemies=Riki,Lion
         app.MapGet("/items/suggest", (
-            ItemSuggester suggester, DotaDataRepository data, GameStateStore game, CurrentDraft draft,
+            ItemSuggester suggester, DotaDataRepository data, GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems,
             string? hero, int? gold, int? time, string? owned, string? enemies, int top = 6) =>
         {
             if (!data.IsLoaded)
@@ -35,6 +35,8 @@ public static class ItemEndpoints
                 GameTime = time ?? state?.Map?.ClockTime ?? 0,
                 OwnedItems = ownedItems,
                 Enemies = enemies is not null ? Split(enemies) : draft.State.Enemies,
+                // Items seen on enemies only count for the live draft, not for enemies given in the URL.
+                EnemyItems = enemies is null ? enemyItems.ForSuggester() : [],
                 Top = top,
             });
 

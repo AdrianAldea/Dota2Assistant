@@ -44,7 +44,7 @@ public static class CoachEndpoints
         });
 
         app.MapGet("/coach/items", async (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
 
@@ -60,6 +60,7 @@ public static class CoachEndpoints
                 GameTime = state.Map?.ClockTime ?? 0,
                 OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
                 Enemies = draft.State.Enemies,
+                EnemyItems = enemyItems.ForSuggester(),
                 Top = 6,
             });
             if (suggestion is null)
@@ -87,7 +88,7 @@ public static class CoachEndpoints
         // The first call for a situation returns 202 (pending) at once and asks the model in the background,
         // so the overlay never waits; it shows the rules' list until the coach's answer is ready.
         app.MapGet("/coach/items/smart", (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, ICoachLlm coach, CoachOptions options) =>
+            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachOptions options) =>
         {
             if (!options.SmartItems)
                 return Results.NotFound(new { message = "Turned off (Coach:SmartItems)." });
@@ -105,6 +106,7 @@ public static class CoachEndpoints
                 GameTime = state.Map?.ClockTime ?? 0,
                 OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
                 Enemies = draft.State.Enemies,
+                EnemyItems = enemyItems.ForSuggester(),
                 Top = SmartItems.Candidates,
             };
             if (suggester.Suggest(request) is not { Items.Count: > 0 } suggestions)
@@ -144,7 +146,7 @@ public static class CoachEndpoints
 
         // A question during the match (overlay hotkey or the Items tab), answered from the live game.
         app.MapPost("/coach/ask", async (AskRequest request, ItemSuggester suggester, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, LiveCoach live, LiveTipFeed tips,
+            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, LiveCoach live, LiveTipFeed tips,
             ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
@@ -162,6 +164,7 @@ public static class CoachEndpoints
                 GameTime = state.Map?.ClockTime ?? 0,
                 OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
                 Enemies = draft.State.Enemies,
+                EnemyItems = enemyItems.ForSuggester(),
                 Top = 6,
             });
             var allies = draft.State.Allies
@@ -169,7 +172,8 @@ public static class CoachEndpoints
                 .OfType<string>().ToList();
 
             var facts = GameQuestion.Facts(state, items, allies, live.RoshanKills, tips.All,
-                name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""));
+                name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""),
+                enemyItems.Describe(id => data.GetHero(id)?.LocalizedName, key => data.FindItem(key)?.DisplayName));
             return await AskAsync(coach, CoachPrompts.ForQuestion(request.Question, facts), log, ct, CoachPrompts.AskSystem);
         });
 
@@ -188,7 +192,7 @@ public static class CoachEndpoints
 
         // "Why?" on an item suggestion, for your hero (from Dota, or given) and the saved enemies.
         app.MapPost("/coach/why/item", async (WhyItemRequest request, ItemSuggester suggester, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
             var hero = request.Hero ?? game.Current?.Hero?.Name;
@@ -201,6 +205,7 @@ public static class CoachEndpoints
                 Hero = hero,
                 GameTime = game.Current?.Map?.ClockTime ?? 0,
                 Enemies = request.Enemies is { Count: > 0 } e ? e : draft.State.Enemies,
+                EnemyItems = enemyItems.ForSuggester(),
                 Top = 20,
             });
             if (suggestions is null)

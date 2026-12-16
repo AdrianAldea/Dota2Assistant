@@ -117,7 +117,7 @@ internal sealed class HeroScreenWatcher : IDisposable
             File.Delete(old);
     }
 
-    static Bitmap Capture(Rectangle area)
+    internal static Bitmap Capture(Rectangle area)
     {
         var bitmap = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
@@ -125,7 +125,7 @@ internal sealed class HeroScreenWatcher : IDisposable
         return bitmap;
     }
 
-    static PixelImage ToPixels(Bitmap bitmap)
+    internal static PixelImage ToPixels(Bitmap bitmap)
     {
         var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try

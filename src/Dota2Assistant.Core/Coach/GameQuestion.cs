@@ -16,13 +16,15 @@ public static class GameQuestion
     /// <param name="roshanKills">Roshan kills this match, as clock times.</param>
     /// <param name="recentTips">Tips given this match, newest last.</param>
     /// <param name="itemName">Display name of a GSI item (item_blink → Blink Dagger).</param>
+    /// <param name="enemyItems">Enemy items the overlay saw on screen, one line per enemy, e.g. "Shadow Fiend: Blink Dagger (14:00)".</param>
     public static List<string> Facts(
         GameState? state,
         ItemSuggestions? items,
         IReadOnlyList<string> allies,
         IEnumerable<int> roshanKills,
         IEnumerable<LiveTip> recentTips,
-        Func<string, string> itemName)
+        Func<string, string> itemName,
+        IReadOnlyList<string>? enemyItems = null)
     {
         var facts = new List<string>();
         if (state?.Hero?.Name is null)
@@ -83,7 +85,13 @@ public static class GameQuestion
         var tips = recentTips.TakeLast(3).Select(t => $"{LiveTipRules.Clock(t.ClockTime)} {t.Text}").ToList();
         if (tips.Count > 0) facts.Add("Tips you already gave me: " + string.Join(" | ", tips));
 
-        facts.Add("Dota doesn't tell us enemy items, positions or who killed me.");
+        if (enemyItems is { Count: > 0 })
+        {
+            facts.Add("Enemy items seen on screen (first seen at): " + string.Join("; ", enemyItems) + ".");
+            facts.Add("Dota doesn't tell us enemy positions or who killed me; enemy items only when I looked at that enemy.");
+        }
+        else
+            facts.Add("Dota doesn't tell us enemy items, positions or who killed me.");
         return facts;
     }
 }

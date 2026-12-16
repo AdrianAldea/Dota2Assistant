@@ -30,7 +30,7 @@ It reads the game only through Valve's official **Game State Integration (GSI)**
 - [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [Your hero pool](#your-hero-pool) · [After the game](#after-the-game)
 
 **Part 3: Reference**
-- [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
+- [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
 
 ---
 
@@ -357,6 +357,25 @@ While the overlay runs and Dota 2 is the active window, it looks at the bar with
 - Pictures are compared on your PC and not stored or sent anywhere. http://localhost:5050/detect/screen shows the last reading.
 - Setting `"SavePickScreens": true` in `%LOCALAPPDATA%\Dota2Assistant\overlay.json` keeps the last 12 screenshots of hero selection in the `pick-screens` folder next to it, to help when something there isn't recognized. It's off by default.
 
+## Enemy items from the screen
+
+Dota doesn't send enemy items to players, but it shows them: **click an enemy hero** (or its portrait in the top bar), and its inventory appears at the bottom of the screen. While the overlay runs, it checks the bottom of the screen every 3 seconds during a match. When it sees an enemy's abilities there, it knows which enemy you selected and reads the items next to them. It's on by default; turn it off with **Read enemy items on screen** in the tray menu.
+
+What the items are used for:
+
+- **Item suggestions** count them like the enemy heroes: *SF has Blink Dagger* adds Orchid and Scythe of Vyse, and *Butterfly* adds Monkey King Bar. The reasons say which enemy item it answers.
+- **Live tips**: a new big item (2,500 gold or more) or one that changes what you should buy gives a tip, for example *"Shadow Fiend has Blink Dagger. Consider Orchid Malevolence."*
+- **Questions** to the coach (Ctrl+Alt+A) and the coach's top 3 items know them, with the time each was first seen.
+
+Good to know:
+
+- An item is only known once you've looked at that enemy. Look at each enemy now and then, for example after a fight or when they show up in lane.
+- The items stay for the rest of the match: the assistant can't tell whether an item was sold.
+- The overlay downloads the ability and item pictures from Valve's image server once and keeps them in `%LOCALAPPDATA%\Dota2Assistant\abilities` and `items`. Which abilities each hero has comes from OpenDota.
+- It finds the icons at any resolution and HUD size, but it hasn't been tuned on many screens yet. If items aren't picked up, set `"SaveItemScreens": true` in `overlay.json`: the overlay keeps the last 12 pictures of the bottom of the screen in the `item-screens` folder, which helps tune it.
+- Pictures are compared on your PC and not stored (unless you turn that on) or sent anywhere. http://localhost:5050/detect/items lists what was seen this match.
+- Reading the items takes about a second of one CPU core, so each enemy is read at most every 15 seconds.
+
 ## Automatic enemy detection (experimental)
 
 Another way to fill in the heroes, without the overlay:
@@ -507,6 +526,9 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/profile` | Your hero pool: most played heroes, games, win rate and pick bonus |
 | POST | `/profile/refresh` | Get the hero pool from OpenDota now. Body `{"steam_id":"76561198012345678"}`, or empty for yours |
 | POST | `/coach/profile` | The coach's read of your hero pool: strengths by role and heroes to add |
+| GET | `/detect/items` | Enemy items seen on screen this match, with the time first seen |
+| POST | `/detect/items` | The overlay sends what it read: `{"hero_id": 11, "items": ["blink"]}` |
+| GET | `/detect/items/targets` | What the overlay looks for: the enemies' abilities and the item list |
 | GET | `/detect/status` | What automatic enemy detection last saw |
 
 ---
@@ -551,7 +573,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 
 - As a player, GSI reports only **your own** hero, items and stats. The overlay recognizes the other heroes on screen once Dota shows them.
 - How well a hero pairs with your teammates isn't scored yet.
-- Live tips can't use enemy items, who killed you, or enemy positions: Dota doesn't send those to players.
+- Live tips can't use who killed you or enemy positions: Dota doesn't send those to players. Enemy items are known only when the overlay has seen them on screen.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.
 - Matchup data is based on a few hundred high-level games per pair: a good signal, not a guarantee.
 
@@ -570,7 +592,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile, (16) enemy items from the screen.
 
 ## License
 
