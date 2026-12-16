@@ -83,6 +83,37 @@ public static class CoachEndpoints
             }),
         });
 
+        // A question during the match (overlay hotkey or the Items tab), answered from the live game.
+        app.MapPost("/coach/ask", async (AskRequest request, ItemSuggester suggester, DotaDataRepository data,
+            GameStateStore game, CurrentDraft draft, LiveCoach live, LiveTipFeed tips,
+            ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+        {
+            if (Unavailable(data, coach) is { } problem) return problem;
+            if (string.IsNullOrWhiteSpace(request.Question))
+                return Results.BadRequest(new { message = "Type a question first." });
+            if (request.Question.Length > 300)
+                return Results.BadRequest(new { message = "Keep the question under 300 characters." });
+
+            var state = game.Current;
+            // Same suggestions as the Items tab. Gold is rounded so the same question in the same situation hits the cache.
+            var items = string.IsNullOrEmpty(state?.Hero?.Name) ? null : suggester.Suggest(new ItemRequest
+            {
+                Hero = state.Hero.Name,
+                Gold = (state.Player?.Gold ?? 0) / 100 * 100,
+                GameTime = state.Map?.ClockTime ?? 0,
+                OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
+                Enemies = draft.State.Enemies,
+                Top = 6,
+            });
+            var allies = draft.State.Allies
+                .Select(a => (int.TryParse(a, out var id) ? data.GetHero(id) : data.FindHero(a))?.LocalizedName)
+                .OfType<string>().ToList();
+
+            var facts = GameQuestion.Facts(state, items, allies, live.RoshanKills, tips.All,
+                name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""));
+            return await AskAsync(coach, CoachPrompts.ForQuestion(request.Question, facts), log, ct, CoachPrompts.AskSystem);
+        });
+
         // "Why?" on a pick suggestion: the abilities or items behind the matchup numbers. Cached per hero and enemies.
         app.MapPost("/coach/why/pick", async (WhyPickRequest request, GamePlanBuilder builder, DotaDataRepository data,
             ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
@@ -206,6 +237,9 @@ public static class CoachEndpoints
             });
         });
     }
+
+    /// <summary>Body of POST /coach/ask.</summary>
+    public sealed record AskRequest(string Question);
 
     /// <summary>Body of POST /coach/why/pick: the suggested hero and the enemies, any name form.</summary>
     public sealed record WhyPickRequest(string Hero, List<string> Enemies);

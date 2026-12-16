@@ -98,3 +98,9 @@ POST {{host}}/coach/why/item
 Content-Type: application/json
 
 { "item": "black_king_bar", "hero": "Axe", "enemies": ["Lion", "Riki"] }
+
+### Ask a question about the live game
+POST {{host}}/coach/ask
+Content-Type: application/json
+
+{ "question": "What should I buy next?" }

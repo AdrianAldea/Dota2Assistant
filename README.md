@@ -251,6 +251,12 @@ When the game starts, the draft page switches to the **Items** tab and the overl
 3. Items you already have, and the parts they're built from, are never suggested.
 4. Optional: click **Ask the coach what to buy** on the draft page for a short tip, or **Why?** next to an item to learn what it does against these enemies.
 
+### Ask the coach a question
+
+Press **Ctrl+Alt+A** (or use the tray menu) and type a question. The coach answers from the live game: your hero, level, gold, items, K/D/A, the clock, the enemies and what they bring, the item suggestions, Roshan's timer and the tips it already gave. Dota doesn't send enemy items or positions to players, so the coach says so if your question needs them. The **Items** tab on the draft page has the same question box.
+
+Voice questions aren't supported yet.
+
 ### Live tips from the coach
 
 During the match the coach watches the game and gives a **short tip at key moments**. The overlay shows it above the items for 45 seconds, and the **Items** tab on the draft page lists every tip of the match. At most one tip comes every 2 minutes (urgent ones a bit sooner), so it never spams you.
@@ -274,6 +280,7 @@ While you play:
 |---|---|
 | **Ctrl+Alt+O** | Show or hide the overlay |
 | **Ctrl+Alt+C** | Turn click-through on or off. When it's on, your clicks go to the game and the bar on top turns gold. |
+| **Ctrl+Alt+A** | Ask the coach a question, for example *"what should I buy next?"* or *"how do I fight Lion?"*. Type, press **Enter**, and the game gets the keyboard back right away; the answer appears in the overlay a few seconds later. **Esc** closes the box. |
 
 If a hero was recognized wrong, fix it on the draft page. Your change stays until a new hero shows up on screen.
 
@@ -303,6 +310,7 @@ A small native app that stays on top of Dota 2. It shows the top picks during he
 |---|---|
 | **Ctrl+Alt+O** | Show or hide the overlay |
 | **Ctrl+Alt+C** | Turn click-through on or off. When it's on, your clicks go to the game and the bar on top turns gold. |
+| **Ctrl+Alt+A** | Ask the coach a question, for example *"what should I buy next?"* or *"how do I fight Lion?"*. Type, press **Enter**, and the game gets the keyboard back right away; the answer appears in the overlay a few seconds later. **Esc** closes the box. |
 | Drag the thin bar on top | Move the overlay (click-through must be off) |
 | Drag the bottom-right corner | Resize it |
 | Click **–** on the bar | Hide it (Ctrl+Alt+O or the tray icon brings it back) |
@@ -473,6 +481,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/coach/items` | The coach's item advice for the live game |
 | GET | `/coach/reviews` | Saved match reviews, newest first, and matches still waiting for OpenDota |
 | POST | `/coach/review` | Review a match now. Body `{"match_id": 8123456789, "hero": "Axe"}`, or empty for your last match |
+| POST | `/coach/ask` | A question about the live game. Body `{"question":"what should I buy next?"}` |
 | POST | `/coach/why/pick` | Why a hero is suggested. Body `{"hero":"Necrophos","enemies":["Anti-Mage"]}` |
 | POST | `/coach/why/item` | Why an item is suggested. Body `{"item":"black_king_bar"}`; hero and enemies default to the live game and draft |
 | GET | `/coach/tips` | Live tips given in this match, and the Roshan kills seen |
@@ -506,6 +515,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | The coach says **the model is not downloaded yet** | Run the `ollama pull ...` command from the message. |
 | No review after the game | Open the **Reviews** tab: it says what each match is waiting for. OpenDota can take 10 to 20 minutes on busy days. If it says you weren't found, turn on **Expose Public Match Data** or type your hero. |
 | No Roshan tips | Copy the cfg file again (it now has `"events" "1"`) and restart Dota 2. http://localhost:5050/coach/tips lists the Roshan kills the assistant saw. |
+| **Ctrl+Alt+A** does nothing, or the game keeps the keyboard | Another app may use the hotkey: use **Ask the coach** in the tray menu. In exclusive fullscreen Windows can't show the overlay; use **Borderless window** (step 5). |
 | No live tips at all | Tips come only during the match (after the horn) and at most every 2 minutes. Check `Coach:LiveTips` and the assistant's console: each tip is logged as *Live tip at 12:30*. |
 | The game plan takes very long | The first question loads the model into video memory. If it stays slow, run `ollama ps`: the **PROCESSOR** column should say `100% GPU`. |
 | The coach shows an error with Claude | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
@@ -539,7 +549,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game.
 
 ## License
 

@@ -29,11 +29,17 @@
   .plan .sec b { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: .03em; margin-right: 4px; }
   .tip { margin: 2px 0 6px; padding: 6px 8px; border-radius: 4px; background: rgba(232, 180, 76, .16); border-left: 3px solid var(--accent); font-weight: 600; }
   .tip small { color: var(--muted); font-weight: 400; margin-right: 4px; }
+  #ask { display: none; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  #ask.open { display: block; }
+  #ask input { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: #1d232c; border: 1px solid var(--accent); border-radius: 4px; padding: 5px 7px; }
+  #ask .answer { margin-top: 6px; line-height: 1.4; user-select: text; }
+  #ask .answer small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
   .enemies { color: var(--muted); font-size: 11px; padding: 2px 4px 6px; }
 </style>
 </head>
 <body>
 <header><b>D2A</b><span id="phase">Waiting for Dota 2…</span><span class="right" id="right"></span></header>
+<div id="ask"><input id="askInput" maxlength="300" placeholder="Ask the coach… (Enter to send, Esc to close)"><div class="answer" id="askAnswer"></div></div>
 <main id="main"><div class="msg">Loading…</div></main>
 <script>
 const $ = id => document.getElementById(id);
@@ -93,6 +99,37 @@ async function showPlan(hero, draft) {
   }
   $("main").innerHTML = plan.html || `<div class="msg">Writing your game plan…</div>`;
 }
+
+// ---- Asking a question (Ctrl+Alt+A in the overlay app, or the tray menu) ----
+// The overlay app calls d2aAsk.open() after taking the keyboard. Sending or closing tells the app "ask-done",
+// so it gives the keyboard back to the game right away; the answer shows here when it arrives.
+const ANSWER_SECONDS = 60;
+let answerTimer = null;
+const host = msg => window.chrome?.webview?.postMessage(msg);
+window.d2aAsk = {
+  open() {
+    clearTimeout(answerTimer);
+    $("ask").classList.add("open");
+    $("askAnswer").textContent = "";
+    $("askInput").value = "";
+    $("askInput").focus();
+  },
+  close() { $("ask").classList.remove("open"); host("ask-done"); },
+};
+$("askInput").addEventListener("keydown", async e => {
+  if (e.key === "Escape") { d2aAsk.close(); return; }
+  if (e.key !== "Enter" || !$("askInput").value.trim()) return;
+  const question = $("askInput").value.trim();
+  $("askInput").blur();
+  host("ask-done"); // back to the game while the coach thinks
+  $("askAnswer").textContent = "Thinking…";
+  const r = await fetch("/coach/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) }).catch(() => null);
+  const b = r ? await r.json().catch(() => ({})) : {};
+  $("askAnswer").innerHTML = r?.ok
+    ? `${esc(b.text)}<small>${esc(question)}</small>`
+    : esc(b.detail || b.message || "The coach is not reachable.");
+  answerTimer = setTimeout(() => $("ask").classList.remove("open"), ANSWER_SECONDS * 1000);
+});
 
 async function tick() {
   try {

@@ -168,6 +168,9 @@
     </div>
     <div class="panel" id="panel-items">
       <div class="coach" id="coach-items"><button data-coach="items">Ask the coach what to buy</button></div>
+      <div class="coach" id="coach-ask">
+        <input id="askInput" type="text" maxlength="300" placeholder="Ask anything about this game, e.g. how do I fight Lion? (Enter)" style="width:100%;box-sizing:border-box">
+      </div>
       <div id="items"><div class="empty">Waiting for your hero from Dota 2…</div></div>
       <div class="tips" id="tips"></div>
     </div>
@@ -499,6 +502,20 @@ async function reviewNow() {
   } finally { btn.disabled = false; btn.textContent = "Review match"; }
 }
 $("reviewBtn").addEventListener("click", reviewNow);
+
+// ---- Ask a question about the live game (the overlay has the same with Ctrl+Alt+A) ----
+$("askInput").addEventListener("keydown", async e => {
+  if (e.key !== "Enter" || !$("askInput").value.trim()) return;
+  const box = $("coach-ask"), question = $("askInput").value.trim();
+  box.querySelector(".answer")?.remove();
+  const div = document.createElement("div");
+  div.className = "answer"; div.textContent = "Thinking…";
+  box.append(div);
+  const r = await fetch("/coach/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) }).catch(() => null);
+  const b = r ? await r.json().catch(() => ({})) : {};
+  div.className = "answer" + (r?.ok ? "" : " err");
+  div.textContent = r?.ok ? b.text : (b.detail || b.message || "The coach is not reachable.");
+});
 
 // ---- Items tab ----
 function showTab(name) {
