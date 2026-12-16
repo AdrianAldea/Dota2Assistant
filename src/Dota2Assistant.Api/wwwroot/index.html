@@ -130,7 +130,7 @@
   .off-note { display: none; color: var(--accent); font-size: 13px; padding: 10px 4px; }
   body.off-picks .off-note[data-off=picks], body.off-items .off-note[data-off=items], body.off-game_plan .off-note[data-off=game_plan],
   body.off-reviews .off-note[data-off=reviews], body.off-hero_pool .off-note[data-off=hero_pool] { display: block; }
-  body.off-picks #picks, body.off-picks #pickControls, body.off-picks #unknown, body.off-picks #coach-picks,
+  body.off-picks #picks, body.off-picks #pickControls, body.off-picks #unknown,
   body.off-items #items,
   body.off-coach_explain #coach-picks, body.off-coach_explain #coach-items, body.off-coach_explain #coach-profile,
   body.off-hero_pool #profile, body.off-hero_pool #coach-profile, body.off-hero_pool #profileControls,
@@ -268,9 +268,11 @@ const pct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
 // ---- Feature switches (Settings tab). on(key) is true until the list has loaded, so nothing flickers off. ----
 let features = [];
 const on = key => features.find(f => f.key === key)?.on ?? true;
+let featuresTicket = 0;
 async function loadFeatures() {
+  const ticket = ++featuresTicket;
   const list = await fetch("/features").then(r => r.ok ? r.json() : null).catch(() => null);
-  if (!list) return;
+  if (!list || ticket !== featuresTicket) return; // not reachable, or a newer request is on the way
   const changed = JSON.stringify(list) !== JSON.stringify(features);
   features = list;
   for (const f of features) document.body.classList.toggle("off-" + f.key, !f.on);
@@ -290,6 +292,7 @@ $("switches").addEventListener("change", async e => {
   if (!box) return;
   await setFeature(box.dataset.feature, box.checked);
   await loadFeatures();
+  renderSwitches(); // if the change couldn't be saved, the box goes back to what the assistant really does
 });
 for (const [id, value] of [["allOnBtn", true], ["allOffBtn", false]])
   $(id).addEventListener("click", async () => { await Promise.all(features.map(f => setFeature(f.key, value))); await loadFeatures(); });

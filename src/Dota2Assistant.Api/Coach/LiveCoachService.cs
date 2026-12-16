@@ -48,8 +48,6 @@ public sealed class LiveCoachService(
 
     private async Task StepAsync(CancellationToken ct)
     {
-        // Checked every step, so the switch on the Settings tab works without a restart. Null = always on (tests).
-        if (!(features?.IsOn(Feature.LiveTips) ?? options.LiveTips)) return;
         var state = game.Current;
         if (state is null || !data.IsLoaded) return;
         if (game.ReceivedAt is not { } at || clock.GetUtcNow() - at > MaxAge) return;
@@ -69,6 +67,14 @@ public sealed class LiveCoachService(
             name => data.FindItem(name)?.Cost,
             EnemyItemNews(),
             LiveGame.Ultimate(state, data));
+
+        // Checked every step, so the switch on the Settings tab works without a restart. Null = always on (tests).
+        // While it's off the match is still followed, without tips: in-game questions use the Roshan kills.
+        if (!(features?.IsOn(Feature.LiveTips) ?? options.LiveTips))
+        {
+            coach.Watch(state, context);
+            return;
+        }
 
         if (await coach.StepAsync(state, context, ct) is { } tip)
             log.LogInformation("Live tip at {Clock} ({Kind}): {Text}", LiveTipRules.Clock(tip.ClockTime), tip.Kind, tip.Text);

@@ -338,7 +338,7 @@ Every feature has its own checkbox on the **Settings** tab of the draft page (ht
 | Ask the coach buttons | "Ask the coach which to pick", "Ask the coach what to buy" and "What am I good at?". |
 | "Why?" links | The **Why?** links next to picks and items. |
 | Game plan | The Game plan tab and the overlay's plan in strategy time (the overlay shows items instead). |
-| Live tips | Tips during the match. |
+| Live tips | Tips during the match. The match is still followed, so in-game questions still know about Roshan. |
 | Coach's top 3 items | The coach's re-ranked items (★). |
 | In-game questions | Ctrl+Alt+A in the overlay and the question box on the Items tab. |
 | Match reviews | Automatic reviews after each match and the **Review match** button. Saved reviews still show. |
