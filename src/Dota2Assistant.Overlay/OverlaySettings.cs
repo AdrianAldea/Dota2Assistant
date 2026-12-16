@@ -24,14 +24,11 @@ public sealed record OverlaySettings
     /// <summary>Clicks go through the overlay to the game. Toggle it with the hotkey or the tray menu.</summary>
     public bool ClickThrough { get; init; }
 
-    /// <summary>Recognize the heroes from the bar at the top of the Dota screen.</summary>
-    public bool ReadHeroesFromScreen { get; init; } = true;
+    // Whether the screen readers run is not kept here: it's the "Recognize heroes on screen" and "Read enemy items on
+    // screen" switches on the assistant's Settings tab (features.json), so the page and the tray menu share one switch.
 
     /// <summary>Keep a few screenshots of hero selection in the settings folder, to teach the reader that layout.</summary>
     public bool SavePickScreens { get; init; }
-
-    /// <summary>Read enemy items from the bottom of the Dota screen when you select an enemy hero.</summary>
-    public bool ReadItemsFromScreen { get; init; } = true;
 
     /// <summary>Keep a few pictures of the bottom HUD in the settings folder (item-screens), to check and tune the item reader.</summary>
     public bool SaveItemScreens { get; init; }

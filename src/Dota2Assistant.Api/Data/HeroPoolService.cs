@@ -1,5 +1,6 @@
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.State;
 
@@ -16,7 +17,8 @@ public sealed class HeroPoolService(
     GameStateStore game,
     DraftOptions options,
     TimeProvider clock,
-    ILogger<HeroPoolService> log) : BackgroundService
+    ILogger<HeroPoolService> log,
+    FeatureSwitches? features = null) : BackgroundService
 {
     private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan RefreshAfter = TimeSpan.FromDays(1);
@@ -34,12 +36,6 @@ public sealed class HeroPoolService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.UseHeroPool)
-        {
-            log.LogInformation("Hero pool is off (Draft:UseHeroPool)");
-            return;
-        }
-
         try
         {
             await pool.LoadAsync(stoppingToken);
@@ -54,6 +50,8 @@ public sealed class HeroPoolService(
         {
             try
             {
+                // Checked every minute, so the Settings tab's "Hero pool" switch works without a restart. Null = always on (tests).
+                if (!(features?.IsOn(Feature.HeroPool) ?? options.UseHeroPool)) continue;
                 if (AccountId is not { } account)
                 {
                     Problem = "Waiting for your Steam id: start Dota 2, or set Draft:SteamId in appsettings.json.";

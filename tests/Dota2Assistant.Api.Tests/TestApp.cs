@@ -1,6 +1,7 @@
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -37,6 +38,9 @@ public sealed class TestApp(bool loadData = true, bool coachConfigured = true) :
             services.AddSingleton(new HeroPool(Path.Combine(Folder, "hero-pool.json")));
             services.RemoveAll<DotaDataCache>();
             services.AddSingleton(new DotaDataCache(Path.Combine(Folder, "dota-data.json")));
+            // Every feature on, saved in the temp folder rather than the real %LOCALAPPDATA%.
+            services.RemoveAll<FeatureSwitches>();
+            services.AddSingleton(new FeatureSwitches(Path.Combine(Folder, "features.json")));
         });
     }
 

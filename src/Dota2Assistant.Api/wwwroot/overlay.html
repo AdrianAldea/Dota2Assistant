@@ -51,7 +51,16 @@ const PHASES = { DOTA_GAMERULES_STATE_HERO_SELECTION: "Hero selection", DOTA_GAM
 
 async function json(url, init) { const r = await fetch(url, init); return r.ok ? r.json() : null; }
 
+// On/off switches from the Settings tab of the draft page, read on every tick. Everything counts as on until they load.
+let features = {};
+const on = key => features[key] ?? true;
+async function loadFeatures() {
+  const list = await json("/features").catch(() => null);
+  if (list) features = Object.fromEntries(list.map(f => [f.key, f.on]));
+}
+
 async function showPicks(draft) {
+  if (!on("picks")) { $("main").innerHTML = `<div class="msg">Pick suggestions are turned off.<br>Turn them on in the Settings tab of the draft page.</div>`; return; }
   if (!draft.enemies.length) { $("main").innerHTML = `<div class="msg">No enemy heroes yet.<br>They fill in by themselves as they are picked.<br><a class="open" href="/" target="_blank">Add heroes</a></div>`; return; }
   const s = await json("/draft/suggest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...draft, top: 6 }) });
   if (!s) { $("main").innerHTML = `<div class="msg">Hero data not ready yet.</div>`; return; }
@@ -64,6 +73,7 @@ async function showPicks(draft) {
 // Latest live tip, shown above the items for 45 seconds after it was given.
 const TIP_SECONDS = 45;
 async function tipBanner() {
+  if (!on("live_tips")) return "";
   const t = await json("/coach/tips").catch(() => null);
   const last = t?.tips?.[t.tips.length - 1];
   if (!last || (Date.now() - new Date(last.at)) / 1000 > TIP_SECONDS) return "";
@@ -71,18 +81,27 @@ async function tipBanner() {
 }
 
 // The coach's top 3 for this game, when it has answered (null while it thinks or when it's not available).
+// coachNote then says which of the two, for when the rules' list is off and there is nothing else to show.
+let coachNote = "";
 async function coachItems() {
+  coachNote = "Item suggestions are turned off.";
+  if (!on("smart_items")) return null;
   const r = await fetch("/coach/items/smart").catch(() => null);
-  if (!r || r.status !== 200) return null;
-  const b = await r.json().catch(() => null);
-  return b?.items?.length ? b.items : null;
+  const b = await r?.json().catch(() => null);
+  if (r?.status === 200 && b?.items?.length) return b.items;
+  coachNote = r?.status === 202 ? "The coach is choosing your items…" : b?.detail || b?.message || "The coach has no items for you right now.";
+  return null;
 }
 
-async function showItems() {
-  const s = await json("/items/suggest?top=5");
-  if (!s) { $("main").innerHTML = `<div class="msg">Waiting for your hero…</div>`; return; }
-  $("right").innerHTML = `<span class="gold">${s.gold}</span> gold`;
+async function showItems(gold) {
+  $("right").innerHTML = `<span class="gold">${gold}</span> gold`;
   const coach = await coachItems();
+  if (!on("items") && !coach) {
+    $("main").innerHTML = await tipBanner() + `<div class="msg">${esc(coachNote)}</div>`;
+    return;
+  }
+  const s = on("items") ? await json("/items/suggest?top=5") : { gold, items: [] };
+  if (!s) { $("main").innerHTML = `<div class="msg">Waiting for your hero…</div>`; return; }
   // The coach's picks replace the rules' list; the "why" line then shows the coach's reason.
   const list = coach
     ? coach.map(c => ({ name: c.name + " ★", reasons: [c.reason], can_afford: c.can_afford, remaining_cost: c.remaining_cost }))
@@ -123,8 +142,15 @@ window.d2aAsk = {
   open() {
     clearTimeout(answerTimer);
     $("ask").classList.add("open");
-    $("askAnswer").textContent = "";
     $("askInput").value = "";
+    if (!on("ask")) {
+      // Turned off: say so briefly and give the keyboard straight back to the game.
+      $("askAnswer").textContent = "In-game questions are turned off (Settings tab of the draft page).";
+      host("ask-done");
+      answerTimer = setTimeout(() => $("ask").classList.remove("open"), 4000);
+      return;
+    }
+    $("askAnswer").textContent = "";
     $("askInput").focus();
   },
   close() { $("ask").classList.remove("open"); host("ask-done"); },
@@ -146,6 +172,7 @@ $("askInput").addEventListener("keydown", async e => {
 
 async function tick() {
   try {
+    await loadFeatures();
     const s = await json("/state");
     // No update for 2 minutes means Dota 2 was closed (it sends at least every 30 seconds).
     const g = s && s.age_seconds <= 120 ? s.state : null;
@@ -154,8 +181,8 @@ async function tick() {
     $("phase").textContent = PHASES[phase] || (g ? "In menus" : "Waiting for Dota 2…");
     $("right").textContent = "";
     const planning = ["DOTA_GAMERULES_STATE_STRATEGY_TIME", "DOTA_GAMERULES_STATE_PRE_GAME"].includes(phase);
-    if (planning && g?.hero?.name) await showPlan(g.hero.name, draft);
-    else if (PLAYING.includes(phase) && g?.hero?.name) await showItems();
+    if (planning && g?.hero?.name && on("game_plan")) await showPlan(g.hero.name, draft);
+    else if (PLAYING.includes(phase) && g?.hero?.name) await showItems(g.player?.gold ?? 0);
     else await showPicks(draft);
   } catch { $("phase").textContent = "API not reachable"; }
   setTimeout(tick, 2000);

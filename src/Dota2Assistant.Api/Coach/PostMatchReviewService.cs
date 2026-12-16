@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.State;
 
 namespace Dota2Assistant.Api.Coach;
@@ -19,7 +20,8 @@ public sealed record PendingReview(ReviewTarget Target, DateTimeOffset EndedAt)
 /// Reviews your matches by itself. When Dota reports the post-game screen, the match is queued. OpenDota needs a few
 /// minutes to get it, and longer to parse the replay (which adds deaths by hero, last hits per minute and item timings),
 /// so it is tried every few minutes: with the detailed stats once parsed, or with basic stats after 20 minutes.
-/// Turned off with Coach:AutoReview = false; reviews can always be asked for on the Reviews tab.
+/// Turned on and off with "Match reviews" on the Settings tab. While it's off nothing is queued or tried; matches already
+/// queued wait, and are tried again once it's back on.
 /// </summary>
 public sealed class PostMatchReviewService(
     MatchReviewer reviewer,
@@ -28,7 +30,8 @@ public sealed class PostMatchReviewService(
     GameStateStore game,
     DotaDataRepository data,
     TimeProvider clock,
-    ILogger<PostMatchReviewService> log) : BackgroundService
+    ILogger<PostMatchReviewService> log,
+    FeatureSwitches? features = null) : BackgroundService
 {
     private static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan FirstTry = TimeSpan.FromMinutes(2);
@@ -45,11 +48,6 @@ public sealed class PostMatchReviewService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.AutoReview)
-        {
-            log.LogInformation("Automatic match reviews are off (Coach:AutoReview)");
-            return;
-        }
         // E.g. Claude chosen without an API key. Asking anyway would fail after every match.
         if (!llm.IsConfigured)
         {
@@ -62,6 +60,8 @@ public sealed class PostMatchReviewService(
         {
             try
             {
+                // Checked every time, so the Settings tab's switch works without a restart. Null = always on (tests).
+                if (!(features?.IsOn(Feature.Reviews) ?? options.AutoReview)) continue;
                 QueueFinishedMatch();
                 foreach (var pending in _pending.Values.Where(p => p.NextTry <= clock.GetUtcNow()).ToList())
                     await TryAsync(pending, stoppingToken);

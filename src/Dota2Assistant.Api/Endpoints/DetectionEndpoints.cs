@@ -2,6 +2,7 @@ using Dota2Assistant.Api.Detection;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Detection;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.State;
 
@@ -15,8 +16,9 @@ public static class DetectionEndpoints
 
         // The overlay posts the heroes it recognized in Dota's top bar here, every few seconds.
         app.MapPost("/detect/screen", (HeroBarReading reading, ScreenDraft screen, CurrentDraft draft, GameStateStore game,
-            DotaDataRepository data, TimeProvider clock, ILogger<ScreenDraft> log) =>
+            DotaDataRepository data, TimeProvider clock, FeatureSwitches features, ILogger<ScreenDraft> log) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.ScreenHeroes) is { } off) return off;
             var now = clock.GetUtcNow();
             // Ignore game state left over from before Dota was closed.
             var state = now - game.ReceivedAt < TimeSpan.FromMinutes(1) ? game.Current : null;
@@ -31,7 +33,7 @@ public static class DetectionEndpoints
                 draft.Set(updated);
                 log.LogInformation("Recognized enemies on screen: {Enemies}", string.Join(", ", updated.Enemies.Select(e => int.TryParse(e, out var id) ? HeroName(data, id) : e)));
             }
-            return new { phase };
+            return Results.Ok(new { phase });
         });
 
         app.MapGet("/detect/screen", (ScreenDraft screen, DotaDataRepository data) => new
@@ -46,10 +48,12 @@ public static class DetectionEndpoints
         // What the overlay should look for in the bottom HUD: the enemies' ability icons (to know which enemy is selected)
         // and the item icons. Empty while no match is running, so the overlay doesn't search the screen for nothing.
         app.MapGet("/detect/items/targets", async (CurrentDraft draft, GameStateStore game, DotaDataRepository data,
-            HeroAbilities abilities, TimeProvider clock, CancellationToken ct) =>
+            HeroAbilities abilities, TimeProvider clock, FeatureSwitches features, CancellationToken ct) =>
         {
             var state = clock.GetUtcNow() - game.ReceivedAt < TimeSpan.FromMinutes(1) ? game.Current : null;
-            var inGame = state?.Map?.GameState is "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS" or "DOTA_GAMERULES_STATE_PRE_GAME";
+            // Turned off = nothing to look for, so the overlay stops reading the screen.
+            var inGame = features.IsOn(Feature.ScreenItems)
+                         && state?.Map?.GameState is "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS" or "DOTA_GAMERULES_STATE_PRE_GAME";
             if (!inGame || !data.IsLoaded)
                 return Results.Ok(new { inGame = false, enemies = Array.Empty<object>(), items = Array.Empty<string>() });
 
@@ -64,8 +68,9 @@ public static class DetectionEndpoints
 
         // The overlay posts the selected enemy and the items it saw. New items are logged with the game clock.
         app.MapPost("/detect/items", (EnemyItemReading reading, EnemyItemLog log, CurrentDraft draft, GameStateStore game,
-            DotaDataRepository data, ILogger<EnemyItemLog> logger) =>
+            DotaDataRepository data, FeatureSwitches features, ILogger<EnemyItemLog> logger) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.ScreenItems) is { } off) return off;
             var state = game.Current;
             // Only enemies from the draft: the overlay only searches for their abilities, this guards against a stray reading.
             var enemyIds = draft.State.Enemies.Select(e => data.Resolve(e)).OfType<Hero>().Select(h => h.Id);

@@ -1,6 +1,7 @@
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.State;
 
@@ -9,7 +10,7 @@ namespace Dota2Assistant.Api.Coach;
 /// <summary>
 /// Background loop for live tips. Every 2 seconds during a match it hands the latest game state, the draft and the
 /// current item suggestions to <see cref="LiveCoach"/>, which decides whether a tip is due. Tips appear on
-/// /coach/tips, in the overlay and on the Items tab. Turned off with Coach:LiveTips = false.
+/// /coach/tips, in the overlay and on the Items tab. Turned on and off with "Live tips" on the Settings tab.
 /// </summary>
 public sealed class LiveCoachService(
     LiveCoach coach,
@@ -20,7 +21,8 @@ public sealed class LiveCoachService(
     ItemSuggester items,
     DotaDataRepository data,
     TimeProvider clock,
-    ILogger<LiveCoachService> log) : BackgroundService
+    ILogger<LiveCoachService> log,
+    FeatureSwitches? features = null) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
 
@@ -29,12 +31,6 @@ public sealed class LiveCoachService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.LiveTips)
-        {
-            log.LogInformation("Live tips are off (Coach:LiveTips)");
-            return;
-        }
-
         using var timer = new PeriodicTimer(Every, clock);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -71,6 +67,14 @@ public sealed class LiveCoachService(
             name => data.FindItem(name)?.Cost,
             EnemyItemNews(),
             LiveGame.Ultimate(state, data));
+
+        // Checked every step, so the switch on the Settings tab works without a restart. Null = always on (tests).
+        // While it's off the match is still followed, without tips: in-game questions use the Roshan kills.
+        if (!(features?.IsOn(Feature.LiveTips) ?? options.LiveTips))
+        {
+            coach.Watch(state, context);
+            return;
+        }
 
         if (await coach.StepAsync(state, context, ct) is { } tip)
             log.LogInformation("Live tip at {Clock} ({Kind}): {Text}", LiveTipRules.Clock(tip.ClockTime), tip.Kind, tip.Text);

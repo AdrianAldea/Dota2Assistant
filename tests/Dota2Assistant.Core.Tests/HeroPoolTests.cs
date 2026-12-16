@@ -102,6 +102,15 @@ public class HeroPoolTests
             // Turned off in settings.
             picks = new PickSuggester(repo, new DraftOptions { UseHeroPool = false }, pool).Suggest(new DraftRequest { Enemies = ["Axe"] }).Picks;
             Assert.All(picks, p => Assert.False(p.IsComfort));
+            // The Settings tab's switch wins over Draft:UseHeroPool, both ways, and works without a restart.
+            var switches = new Dota2Assistant.Core.Features.FeatureSwitches();
+            var suggester = new PickSuggester(repo, new DraftOptions { UseHeroPool = false }, pool, switches);
+            Assert.True(suggester.Suggest(new DraftRequest { Enemies = ["Axe"] }).Picks[0].IsComfort);
+            switches.Set(Dota2Assistant.Core.Features.Feature.HeroPool, false);
+            picks = suggester.Suggest(new DraftRequest { Enemies = ["Axe"], ComfortHeroes = ["Bane"] }).Picks;
+            Assert.False(picks.Single(p => p.Hero.LocalizedName == "Bloodseeker").IsComfort);
+            // Heroes typed in on the page are not part of the hero pool, so they keep their bonus.
+            Assert.True(picks.Single(p => p.Hero.LocalizedName == "Bane").IsComfort);
         }
         finally { File.Delete(pool.Path); }
     }

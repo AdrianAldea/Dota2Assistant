@@ -51,17 +51,7 @@ public sealed class LiveCoach(ICoachLlm llm, CoachOptions options, LiveTipFeed f
     /// </summary>
     public async Task<LiveTip?> StepAsync(GameState state, LiveContext context, CancellationToken ct)
     {
-        // A new match: forget the last match's tips and timer.
-        var matchId = state.Map?.Matchid;
-        if (!string.IsNullOrEmpty(matchId) && matchId != "0" && matchId != _matchId)
-        {
-            if (_matchId is not null) feed.Clear();
-            _matchId = matchId;
-            _lastTipAt = null;
-        }
-
-        var triggers = _rules.Observe(state, context);
-        _roshanKills = [.. _rules.RoshanKills];
+        var triggers = Watch(state, context);
         if (triggers.Count == 0) return null;
 
         // Urgent tips (deaths, Roshan) may come sooner than the normal interval, but never right after another tip.
@@ -79,6 +69,27 @@ public sealed class LiveCoach(ICoachLlm llm, CoachOptions options, LiveTipFeed f
         var tip = new LiveTip(now, clockTime, best.Kind, text, fromModel);
         feed.Add(tip);
         return tip;
+    }
+
+    /// <summary>
+    /// Follows the match without giving a tip, for while live tips are turned off: Roshan kills stay known for
+    /// questions, and deaths keep their own times, so turning tips on again doesn't report old deaths as new.
+    /// Returns the moments that deserve a tip. Call it from the same loop as <see cref="StepAsync"/>.
+    /// </summary>
+    public IReadOnlyList<TipTrigger> Watch(GameState state, LiveContext context)
+    {
+        // A new match: forget the last match's tips and timer.
+        var matchId = state.Map?.Matchid;
+        if (!string.IsNullOrEmpty(matchId) && matchId != "0" && matchId != _matchId)
+        {
+            if (_matchId is not null) feed.Clear();
+            _matchId = matchId;
+            _lastTipAt = null;
+        }
+
+        var triggers = _rules.Observe(state, context);
+        _roshanKills = [.. _rules.RoshanKills];
+        return triggers;
     }
 
     /// <summary>Asks the model for one sentence, or falls back to the rule's own text.</summary>
