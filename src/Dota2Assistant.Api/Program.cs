@@ -66,6 +66,7 @@ builder.Services.AddSingleton<ICoachLlm>(coachOptions.UseClaude
     ? new ClaudeClient(new HttpClient { BaseAddress = new Uri(claudeOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(90) }, claudeOptions)
     : new OllamaClient(new HttpClient { BaseAddress = new Uri(ollamaOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(180) }, ollamaOptions));
 builder.Services.AddSingleton<GamePlanBuilder>();
+builder.Services.AddSingleton<CoachAnswerCache>();
 // Live tips during the match: rules pick the moment, the model writes one sentence.
 builder.Services.AddSingleton<LiveTipFeed>();
 builder.Services.AddSingleton<LiveCoach>();
@@ -120,3 +121,6 @@ app.MapCoachEndpoints();
 app.MapDetectionEndpoints();
 
 app.Run();
+
+// Lets the API tests start the app in memory (WebApplicationFactory<Program>).
+public partial class Program;

@@ -37,9 +37,21 @@ public sealed class EnemyItemReader
     /// <summary>The bottom part of the window to capture: the HUD with abilities and items.</summary>
     public static int StripHeight(int windowHeight) => (int)Math.Ceiling(300 * windowHeight / RefHeight);
 
-    public void AddAbility(int heroId, PixelImage icon) => _abilityHero[_abilities.Add(icon)] = heroId;
+    /// <summary>Adds an ability icon of an enemy. Returns false for a flat picture, which is skipped.</summary>
+    public bool AddAbility(int heroId, PixelImage icon)
+    {
+        var index = _abilities.Add(icon);
+        if (index >= 0) _abilityHero[index] = heroId;
+        return index >= 0;
+    }
 
-    public void AddItem(string key, PixelImage icon) => _itemKey[_items.Add(icon)] = key;
+    /// <summary>Adds an item icon. Returns false for a flat picture, which is skipped.</summary>
+    public bool AddItem(string key, PixelImage icon)
+    {
+        var index = _items.Add(icon);
+        if (index >= 0) _itemKey[index] = key;
+        return index >= 0;
+    }
 
     /// <summary>The selected enemy and its items, or null when no enemy hero is selected.</summary>
     /// <param name="strip">The bottom of the game window, full width.</param>

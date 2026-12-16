@@ -52,6 +52,10 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
     public Task<Dictionary<string, OdHeroAbilities>> GetHeroAbilitiesAsync(CancellationToken ct) =>
         GetAsync<Dictionary<string, OdHeroAbilities>>("constants/hero_abilities", ct);
 
+    /// <summary>Every ability's display name and tooltip, keyed by ability name (legion_commander_duel). About 2 MB.</summary>
+    public Task<Dictionary<string, OdAbility>> GetAbilitiesAsync(CancellationToken ct) =>
+        GetAsync<Dictionary<string, OdAbility>>("constants/abilities", ct);
+
     /// <summary>Your games per hero over the last <paramref name="days"/> days. Empty when the profile is private.</summary>
     public Task<List<OdPlayerHero>> GetPlayerHeroesAsync(long accountId, int days, CancellationToken ct) =>
         GetAsync<List<OdPlayerHero>>($"players/{accountId}/heroes?date={days}", ct);

@@ -65,9 +65,24 @@ public static class GsiEndpoints
                     state = store.Current with { Auth = null },
                 }));
 
-        // Exactly what Dota 2 sent last, useful to discover fields we don't model yet.
-        // Local debugging only: it includes the auth token.
+        // What Dota 2 sent last, useful to discover fields we don't model yet. The auth token is taken out,
+        // so the page can't hand it to anyone who can reach it (the phone setup opens the assistant to the network).
         app.MapGet("/state/raw", (GameStateStore store) =>
-            store.RawJson is null ? Results.NotFound() : Results.Text(store.RawJson, "application/json"));
+            store.RawJson is null ? Results.NotFound() : Results.Text(WithoutAuth(store.RawJson), "application/json"));
+    }
+
+    /// <summary>The raw GSI JSON without its "auth" section. Text that isn't a JSON object is returned as is.</summary>
+    public static string WithoutAuth(string rawJson)
+    {
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(rawJson) is not System.Text.Json.Nodes.JsonObject root) return rawJson;
+            root.Remove("auth");
+            return root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return rawJson;
+        }
     }
 }

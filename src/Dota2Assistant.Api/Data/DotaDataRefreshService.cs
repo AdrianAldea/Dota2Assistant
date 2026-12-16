@@ -27,13 +27,17 @@ public sealed class DotaDataRefreshService(
             var wait = CheckInterval;
             var age = clock.GetUtcNow() - repository.Data.FetchedAt;
 
-            if (!repository.IsLoaded || age > options.RefreshAfter || repository.Data.Version < DotaData.CurrentVersion)
+            var full = !repository.IsLoaded || age > options.RefreshAfter || repository.Data.Version < DotaData.CurrentVersion;
+            // A cache from before abilities were added: fetch just those, the rest is still fresh.
+            var abilitiesOnly = !full && repository.Data.HeroAbilities.Count == 0;
+            if (full || abilitiesOnly)
             {
                 try
                 {
-                    await updater.UpdateAsync(stoppingToken);
+                    if (full) await updater.UpdateAsync(stoppingToken);
+                    else await updater.UpdateAbilitiesAsync(stoppingToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
                     log.LogError("Updating Dota data from OpenDota failed: {Error}. Retrying in {Minutes} minutes.",
                         ex.Message, RetryAfterFailure.TotalMinutes);
@@ -60,7 +64,7 @@ public sealed class DotaDataRefreshService(
             log.LogInformation("Loaded cached Dota data from {FetchedAt:u}: {Heroes} heroes, {Items} items",
                 data.FetchedAt, data.Heroes.Count, data.Items.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogWarning("Could not read the cache at {Path}: {Error}. Downloading fresh data.", cache.Path, ex.Message);
         }

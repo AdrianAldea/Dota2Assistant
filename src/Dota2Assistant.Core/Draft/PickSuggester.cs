@@ -187,7 +187,7 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options,
         var heroes = new List<Hero>();
         foreach (var name in names.Where(n => !string.IsNullOrWhiteSpace(n)))
         {
-            var hero = int.TryParse(name, out var id) ? data.GetHero(id) : data.FindHero(name);
+            var hero = data.Resolve(name);
             if (hero is null) unknown.Add(name);
             else if (heroes.All(h => h.Id != hero.Id)) heroes.Add(hero);
         }

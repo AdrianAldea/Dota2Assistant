@@ -38,8 +38,12 @@ public sealed class LiveCoach(ICoachLlm llm, CoachOptions options, LiveTipFeed f
     private DateTimeOffset? _lastTipAt;
     private string? _matchId;
 
-    /// <summary>Roshan kills seen this match, as clock times. Exposed for the status endpoint.</summary>
-    public IReadOnlyCollection<int> RoshanKills => _rules.RoshanKills;
+    // A copy for other threads: the rules' own set changes while the loop runs, and reading it from a request
+    // at the moment Roshan dies would throw "collection was modified".
+    private volatile int[] _roshanKills = [];
+
+    /// <summary>Roshan kills seen this match, as clock times. Safe to read from any thread.</summary>
+    public IReadOnlyCollection<int> RoshanKills => _roshanKills;
 
     /// <summary>
     /// Looks at the new game state and gives at most one tip. Returns the tip, or null when there is nothing to say
@@ -57,6 +61,7 @@ public sealed class LiveCoach(ICoachLlm llm, CoachOptions options, LiveTipFeed f
         }
 
         var triggers = _rules.Observe(state, context);
+        _roshanKills = [.. _rules.RoshanKills];
         if (triggers.Count == 0) return null;
 
         // Urgent tips (deaths, Roshan) may come sooner than the normal interval, but never right after another tip.
@@ -69,14 +74,15 @@ public sealed class LiveCoach(ICoachLlm llm, CoachOptions options, LiveTipFeed f
         _rules.MarkGiven(best);
         _lastTipAt = now;
 
-        var (text, fromModel) = await WriteAsync(best, ct);
-        var tip = new LiveTip(now, state.Map?.ClockTime ?? 0, best.Kind, text, fromModel);
+        var clockTime = state.Map?.ClockTime ?? 0;
+        var (text, fromModel) = await WriteAsync(best, clockTime, ct);
+        var tip = new LiveTip(now, clockTime, best.Kind, text, fromModel);
         feed.Add(tip);
         return tip;
     }
 
     /// <summary>Asks the model for one sentence, or falls back to the rule's own text.</summary>
-    private async Task<(string Text, bool FromModel)> WriteAsync(TipTrigger trigger, CancellationToken ct)
+    private async Task<(string Text, bool FromModel)> WriteAsync(TipTrigger trigger, int clock, CancellationToken ct)
     {
         if (!llm.IsConfigured) return (trigger.Fallback, false);
 
@@ -84,13 +90,15 @@ public sealed class LiveCoach(ICoachLlm llm, CoachOptions options, LiveTipFeed f
         timeout.CancelAfter(ModelTimeout);
         try
         {
-            var text = await llm.AskAsync(CoachPrompts.LiveSystem, CoachPrompts.ForLiveTip(trigger), timeout.Token);
+            var text = await llm.AskAsync(CoachPrompts.LiveSystem, CoachPrompts.ForLiveTip(trigger, clock, feed.All), timeout.Token);
             // Models sometimes wrap the sentence in quotes or add a second line; keep the first line only.
             var line = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()?.Trim('"', ' ');
-            return string.IsNullOrEmpty(line) ? (trigger.Fallback, false) : (line, true);
+            // Laning advice late in the game is the model's generic fallback, not a tip about this moment.
+            return string.IsNullOrEmpty(line) || !LiveTipRules.FitsPhase(line, clock) ? (trigger.Fallback, false) : (line, true);
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
+            // Any failure (not running, timeout, odd answer) falls back to the rule's own text: a tip must never be lost.
             return (trigger.Fallback, false);
         }
     }

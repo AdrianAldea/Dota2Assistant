@@ -40,21 +40,37 @@ public sealed class HeroPoolService(
             return;
         }
 
-        await pool.LoadAsync(stoppingToken);
+        try
+        {
+            await pool.LoadAsync(stoppingToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning("Could not read the saved hero pool: {Error}. It will be fetched again.", ex.Message);
+        }
 
         using var timer = new PeriodicTimer(CheckEvery, clock);
         do
         {
-            if (AccountId is not { } account)
+            try
             {
-                Problem = "Waiting for your Steam id: start Dota 2, or set Draft:SteamId in appsettings.json.";
-                continue;
-            }
+                if (AccountId is not { } account)
+                {
+                    Problem = "Waiting for your Steam id: start Dota 2, or set Draft:SteamId in appsettings.json.";
+                    continue;
+                }
 
-            var current = pool.Current;
-            var stale = current is null || current.AccountId != account || clock.GetUtcNow() - current.UpdatedAt > RefreshAfter;
-            if (stale && data.IsLoaded && clock.GetUtcNow() >= _nextTry)
-                await RefreshAsync(account, stoppingToken);
+                var current = pool.Current;
+                var stale = current is null || current.AccountId != account || clock.GetUtcNow() - current.UpdatedAt > RefreshAfter;
+                if (stale && data.IsLoaded && clock.GetUtcNow() >= _nextTry)
+                    await RefreshAsync(account, stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                // An error that escapes a background service stops the whole assistant, so none may escape.
+                _nextTry = clock.GetUtcNow() + RetryAfterFailure;
+                log.LogError(ex, "Hero pool check failed");
+            }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
@@ -76,8 +92,9 @@ public sealed class HeroPoolService(
             log.LogInformation("Hero pool updated: {Heroes} heroes from {Games} games", profile.Heroes.Count, profile.TotalGames);
             return true;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException } or System.Text.Json.JsonException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            // Network errors and timeouts, but also an odd answer or a locked hero-pool.json.
             _nextTry = clock.GetUtcNow() + RetryAfterFailure;
             Problem = $"Couldn't get your games from OpenDota: {ex.Message}";
             log.LogWarning("Hero pool update failed: {Error}", ex.Message);

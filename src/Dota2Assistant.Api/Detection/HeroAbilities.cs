@@ -1,12 +1,14 @@
+using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.OpenDota;
 
 namespace Dota2Assistant.Api.Detection;
 
 /// <summary>
 /// Which abilities each hero has, from OpenDota, so the overlay knows which ability icons belong to which enemy.
-/// Downloaded once per run when the overlay first asks, and again after a failure (at most every 10 minutes).
+/// Taken from the daily hero data when it has them; otherwise downloaded once per run when the overlay first asks,
+/// and again after a failure (at most every 10 minutes).
 /// </summary>
-public sealed class HeroAbilities(OpenDotaClient openDota, TimeProvider clock, ILogger<HeroAbilities> log)
+public sealed class HeroAbilities(OpenDotaClient openDota, DotaDataRepository data, TimeProvider clock, ILogger<HeroAbilities> log)
 {
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(10);
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -16,6 +18,9 @@ public sealed class HeroAbilities(OpenDotaClient openDota, TimeProvider clock, I
     /// <summary>Ability names of a hero (npc_dota_hero_x), without hidden placeholders. Empty when not loaded yet.</summary>
     public async Task<IReadOnlyList<string>> ForAsync(string heroName, CancellationToken ct)
     {
+        if (data.FindHero(heroName) is { } hero && data.GetAbilities(hero) is { Count: > 0 } known)
+            return [.. known.Select(a => a.Key)];
+
         if (_byHero is null && clock.GetUtcNow() >= _nextTry)
         {
             await _gate.WaitAsync(ct);

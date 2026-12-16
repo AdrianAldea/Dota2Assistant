@@ -193,7 +193,8 @@ public class LiveTipTests
         time.Advance(TimeSpan.FromSeconds(60));
         var tooSoon = await coach.StepAsync(State(960, gold: 4100), Context([Blink]), CancellationToken.None);
         time.Advance(TimeSpan.FromSeconds(61));
-        var later = await coach.StepAsync(State(1021, gold: 4100), Context([Blink]), CancellationToken.None);
+        // 181 game seconds after the first: past the interval and the affordable-item cooldown (3 minutes).
+        var later = await coach.StepAsync(State(1081, gold: 4100), Context([Blink]), CancellationToken.None);
 
         Assert.Equal("Buy Black King Bar now.", first!.Text);
         Assert.True(first.FromModel);

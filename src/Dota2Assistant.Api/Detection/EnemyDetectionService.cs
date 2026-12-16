@@ -82,7 +82,7 @@ public sealed class EnemyDetectionService(
             {
                 await CheckAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 Report($"Error: {ex.Message}");
             }

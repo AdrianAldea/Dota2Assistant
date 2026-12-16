@@ -38,11 +38,50 @@ public sealed class DotaDataUpdater(
         }
     }
 
+    /// <summary>
+    /// Downloads only the hero abilities and adds them to the current data (two requests). Used when the cache
+    /// is from before abilities were added, so the coach gets them without downloading everything again.
+    /// Returns false if an update is already running.
+    /// </summary>
+    public async Task<bool> UpdateAbilitiesAsync(CancellationToken ct)
+    {
+        if (!await _running.WaitAsync(0, ct))
+            return false;
+
+        try
+        {
+            var data = repository.Data with { HeroAbilities = await DownloadAbilitiesAsync(ct) };
+            await cache.SaveAsync(data, ct);
+            repository.Replace(data);
+            log.LogInformation("Hero abilities downloaded for {Heroes} heroes", data.HeroAbilities.Count);
+            return true;
+        }
+        finally
+        {
+            _running.Release();
+        }
+    }
+
+    private async Task<Dictionary<string, List<AbilityInfo>>> DownloadAbilitiesAsync(CancellationToken ct) =>
+        DotaDataMapper.ToHeroAbilities(await openDota.GetHeroAbilitiesAsync(ct), await openDota.GetAbilitiesAsync(ct));
+
     private async Task<DotaData> DownloadAsync(CancellationToken ct)
     {
         log.LogInformation("Downloading hero and item data from OpenDota...");
         var heroes = (await openDota.GetHeroStatsAsync(ct)).Select(DotaDataMapper.ToHero).OrderBy(h => h.Id).ToList();
         var items = DotaDataMapper.ToItems(await openDota.GetItemsAsync(ct));
+        // Abilities are a nice extra: a failure here keeps the previous ones rather than failing the whole update.
+        var previousAbilities = repository.Data.HeroAbilities;
+        Dictionary<string, List<AbilityInfo>> abilities;
+        try
+        {
+            abilities = await DownloadAbilitiesAsync(ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+        {
+            log.LogWarning("Could not download hero abilities: {Error}. Keeping the previous ones.", ex.Message);
+            abilities = previousAbilities;
+        }
 
         // Per-hero data: two calls per hero, rate limited, so this takes a few minutes.
         // If one hero fails we keep its previous data instead of failing the whole update.
@@ -85,6 +124,7 @@ public sealed class DotaDataUpdater(
             Items = items,
             Matchups = matchups,
             ItemBuilds = builds,
+            HeroAbilities = abilities,
         };
     }
 }

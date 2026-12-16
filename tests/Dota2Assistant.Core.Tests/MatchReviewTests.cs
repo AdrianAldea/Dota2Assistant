@@ -197,4 +197,33 @@ public class MatchReviewTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public async Task A_parse_already_requested_is_not_requested_again()
+    {
+        var unparsed = ParsedMatch.Replace("\"version\":21,", "");
+        var (reviewer, openDota, _, path) = Reviewer(unparsed);
+        try
+        {
+            var result = await reviewer.ReviewAsync(new ReviewTarget(MatchId, MySteamId, null), acceptUnparsed: false,
+                CancellationToken.None, requestParse: false);
+
+            Assert.Equal(ReviewStatus.WaitingForParse, result.Status);
+            Assert.DoesNotContain(openDota.Requests, r => r.StartsWith("POST", StringComparison.Ordinal));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Player_not_in_the_match_is_reported()
+    {
+        var (reviewer, _, _, path) = Reviewer(ParsedMatch);
+        try
+        {
+            var result = await reviewer.ReviewAsync(new ReviewTarget(MatchId, "76561197960265729", null), acceptUnparsed: true, CancellationToken.None);
+
+            Assert.Equal(ReviewStatus.PlayerNotFound, result.Status);
+        }
+        finally { File.Delete(path); }
+    }
 }

@@ -30,8 +30,9 @@ public sealed class MatchReviewer(OpenDotaClient openDota, MatchFactsBuilder bui
     /// True = review from basic stats if the replay isn't parsed yet. False = ask OpenDota to parse it and return
     /// <see cref="ReviewStatus.WaitingForParse"/>, so a later call gets the detailed stats.
     /// </param>
+    /// <param name="requestParse">False when a parse was already requested for this match, so it isn't asked again.</param>
     /// <exception cref="HttpRequestException">OpenDota or the model failed.</exception>
-    public async Task<ReviewResult> ReviewAsync(ReviewTarget target, bool acceptUnparsed, CancellationToken ct)
+    public async Task<ReviewResult> ReviewAsync(ReviewTarget target, bool acceptUnparsed, CancellationToken ct, bool requestParse = true)
     {
         var match = await openDota.GetMatchAsync(target.MatchId, ct);
         if (match is null || match.Players.Count == 0)
@@ -39,7 +40,8 @@ public sealed class MatchReviewer(OpenDotaClient openDota, MatchFactsBuilder bui
 
         if (!match.IsParsed && !acceptUnparsed)
         {
-            await openDota.RequestParseAsync(target.MatchId, ct);
+            if (requestParse)
+                await openDota.RequestParseAsync(target.MatchId, ct);
             return new ReviewResult(ReviewStatus.WaitingForParse);
         }
 

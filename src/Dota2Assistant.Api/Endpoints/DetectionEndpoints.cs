@@ -54,7 +54,7 @@ public static class DetectionEndpoints
                 return Results.Ok(new { inGame = false, enemies = Array.Empty<object>(), items = Array.Empty<string>() });
 
             var enemies = new List<object>();
-            foreach (var hero in draft.State.Enemies.Select(e => int.TryParse(e, out var id) ? data.GetHero(id) : data.FindHero(e)).OfType<Hero>())
+            foreach (var hero in draft.State.Enemies.Select(e => data.Resolve(e)).OfType<Hero>())
                 enemies.Add(new { hero.Id, hero.Name, Abilities = await abilities.ForAsync(hero.Name, ct) });
 
             // Items that cost something: recipes and free items look alike or don't matter for counters.
@@ -68,7 +68,7 @@ public static class DetectionEndpoints
         {
             var state = game.Current;
             // Only enemies from the draft: the overlay only searches for their abilities, this guards against a stray reading.
-            var enemyIds = draft.State.Enemies.Select(e => int.TryParse(e, out var id) ? data.GetHero(id) : data.FindHero(e)).OfType<Hero>().Select(h => h.Id);
+            var enemyIds = draft.State.Enemies.Select(e => data.Resolve(e)).OfType<Hero>().Select(h => h.Id);
             if (!enemyIds.Contains(reading.HeroId) || state?.Map is null)
                 return Results.BadRequest(new { message = "Not an enemy hero of this match." });
 
