@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Dota2Assistant.Api.Coach;
 using Dota2Assistant.Core.Coach;
+using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Items;
@@ -81,6 +83,49 @@ public static class CoachEndpoints
             }),
         });
 
+        // Your match reviews, newest first, and the matches still waiting for OpenDota.
+        app.MapGet("/coach/reviews", async (ReviewStore store, PostMatchReviewService auto, CancellationToken ct) => new
+        {
+            pending = auto.Pending.Select(p => new { p.Target.MatchId, p.Status, p.EndedAt }),
+            reviews = await store.LoadAsync(ct),
+        });
+
+        // Review a match now. Without a body: the last match Dota reported, with your Steam id and hero from Dota.
+        app.MapPost("/coach/review", async (ReviewRequest? request, MatchReviewer reviewer, OpenDotaClient openDota,
+            DotaDataRepository data, GameStateStore game, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+        {
+            if (Unavailable(data, coach) is { } problem) return problem;
+
+            var state = game.Current;
+            var matchId = request?.MatchId ?? (long.TryParse(state?.Map?.Matchid, out var id) ? id : 0);
+            if (matchId <= 0)
+                return Results.BadRequest(new { message = "Enter a match id, or play a match with the assistant running." });
+
+            // The Steam id and hero only help when they belong to this match; for another match id, ask for them.
+            var target = new ReviewTarget(matchId,
+                request?.SteamId ?? state?.Player?.Steamid,
+                request?.Hero ?? (request?.MatchId is null ? state?.Hero?.Name : null));
+
+            try
+            {
+                var result = await reviewer.ReviewAsync(target, acceptUnparsed: true, ct);
+                if (result.Status == ReviewStatus.NotOnOpenDota)
+                    return Results.NotFound(new { message = $"OpenDota doesn't have match {matchId} yet. It usually appears a few minutes after the game." });
+                if (result.Status == ReviewStatus.PlayerNotFound)
+                    return Results.NotFound(new { message = "You weren't found in that match. Enter your hero, or turn on Expose Public Match Data in Dota's settings." });
+
+                // Basic stats only: ask OpenDota to parse the replay, so reviewing again in a few minutes gives more detail.
+                if (result.Review is { Parsed: false })
+                    _ = openDota.RequestParseAsync(matchId, CancellationToken.None).ContinueWith(_ => { }, TaskScheduler.Default);
+                return Results.Ok(result.Review);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
+            {
+                log.LogWarning("Review of match {MatchId} failed: {Error}", matchId, ex.Message);
+                return Results.Problem($"Review failed: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
+
         // Pre-game plan for your hero against this draft, from the stronger model.
         // Missing fields come from Dota 2 (your hero) and the saved draft (teammates, enemies).
         app.MapPost("/coach/plan", async (GamePlanRequest? request, GamePlanBuilder builder, DotaDataRepository data,
@@ -119,6 +164,9 @@ public static class CoachEndpoints
             });
         });
     }
+
+    /// <summary>Body of POST /coach/review. Every field is optional.</summary>
+    public sealed record ReviewRequest(long? MatchId, string? SteamId, string? Hero);
 
     /// <summary>One answer from the coach. Cached = answered from memory without asking the model again.</summary>
     public sealed record CoachAnswer(string Text, string Model, bool Cached);

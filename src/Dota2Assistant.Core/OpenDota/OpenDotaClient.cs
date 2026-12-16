@@ -46,7 +46,34 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
     public Task<OdItemPopularity> GetItemPopularityAsync(int heroId, CancellationToken ct) =>
         GetAsync<OdItemPopularity>($"heroes/{heroId}/itemPopularity", ct);
 
-    private async Task<T> GetAsync<T>(string path, CancellationToken ct)
+    /// <summary>One match, or null when OpenDota doesn't have it yet (it usually appears a few minutes after the game).</summary>
+    public async Task<OdMatch?> GetMatchAsync(long matchId, CancellationToken ct)
+    {
+        try
+        {
+            return await GetAsync<OdMatch>($"matches/{matchId}", ct);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Asks OpenDota to download and parse the replay, which adds detailed stats after a few minutes.</summary>
+    public Task RequestParseAsync(long matchId, CancellationToken ct) =>
+        SendAsync(async url =>
+        {
+            using var response = await http.PostAsync(url, content: null, ct);
+            response.EnsureSuccessStatusCode();
+            return true;
+        }, $"request/{matchId}", ct);
+
+    private Task<T> GetAsync<T>(string path, CancellationToken ct) =>
+        SendAsync(async url => await http.GetFromJsonAsync<T>(url, Json, ct)
+                               ?? throw new InvalidOperationException($"OpenDota returned an empty response for {path}"), path, ct);
+
+    // All requests go through here: one at a time, spaced out by MinRequestInterval, with the API key added.
+    private async Task<T> SendAsync<T>(Func<string, Task<T>> send, string path, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -61,8 +88,7 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
 
             try
             {
-                return await http.GetFromJsonAsync<T>(url, Json, ct)
-                       ?? throw new InvalidOperationException($"OpenDota returned an empty response for {path}");
+                return await send(url);
             }
             finally
             {

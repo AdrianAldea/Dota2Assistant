@@ -66,6 +66,12 @@ builder.Services.AddSingleton<GamePlanBuilder>();
 builder.Services.AddSingleton<LiveTipFeed>();
 builder.Services.AddSingleton<LiveCoach>();
 builder.Services.AddHostedService<LiveCoachService>();
+// Post-match reviews from OpenDota, saved to disk so later reviews can spot habits.
+builder.Services.AddSingleton(new ReviewStore(ReviewStore.DefaultPath()));
+builder.Services.AddSingleton<MatchFactsBuilder>();
+builder.Services.AddSingleton<MatchReviewer>();
+builder.Services.AddSingleton<PostMatchReviewService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PostMatchReviewService>());
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

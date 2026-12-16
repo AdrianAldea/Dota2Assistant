@@ -46,3 +46,77 @@ public sealed record OdItem
     public string? Qual { get; init; }
     public string[]? Components { get; init; }
 }
+
+/// <summary>/matches/{id}: one match. Detailed fields (lh_t, purchase_log, killed_by...) are only filled once OpenDota has parsed the replay.</summary>
+public sealed record OdMatch
+{
+    public long MatchId { get; init; }
+
+    /// <summary>Length in seconds.</summary>
+    public int Duration { get; init; }
+
+    public bool RadiantWin { get; init; }
+
+    /// <summary>Unix time in seconds.</summary>
+    public long StartTime { get; init; }
+
+    /// <summary>Set when the replay was parsed. Null = only basic stats are available.</summary>
+    public int? Version { get; init; }
+
+    public List<OdMatchPlayer> Players { get; init; } = [];
+
+    public bool IsParsed => Version is not null;
+}
+
+/// <summary>One player of a match.</summary>
+public sealed record OdMatchPlayer
+{
+    /// <summary>32-bit Steam account id. Null when the player hides their match data.</summary>
+    public long? AccountId { get; init; }
+
+    public int HeroId { get; init; }
+
+    [System.Text.Json.Serialization.JsonPropertyName("isRadiant")]
+    public bool IsRadiant { get; init; }
+
+    public int Kills { get; init; }
+    public int Deaths { get; init; }
+    public int Assists { get; init; }
+    public int LastHits { get; init; }
+    public int Denies { get; init; }
+    public int GoldPerMin { get; init; }
+    public int XpPerMin { get; init; }
+    public int Level { get; init; }
+    public int NetWorth { get; init; }
+    public int HeroDamage { get; init; }
+    public int TowerDamage { get; init; }
+    public int HeroHealing { get; init; }
+
+    /// <summary>1 safe lane, 2 mid, 3 off lane, 4 jungle. Parsed matches only.</summary>
+    public int? LaneRole { get; init; }
+
+    /// <summary>Last hits at the end of each minute. Parsed matches only.</summary>
+    public List<int>? LhT { get; init; }
+
+    /// <summary>Items bought, with the time in seconds. Parsed matches only.</summary>
+    public List<OdPurchase>? PurchaseLog { get; init; }
+
+    /// <summary>Who killed this player and how often, e.g. npc_dota_hero_lion → 3. Parsed matches only.</summary>
+    public Dictionary<string, int>? KilledBy { get; init; }
+
+    public int? ObsPlaced { get; init; }
+    public int? SenPlaced { get; init; }
+    public int? CampsStacked { get; init; }
+    public int? BuybackCount { get; init; }
+
+    /// <summary>Seconds spent dead. Parsed matches only.</summary>
+    public int? LifeStateDead { get; init; }
+
+    /// <summary>How this player did compared to others on the same hero: gold_per_min → { raw, pct }.</summary>
+    public Dictionary<string, OdBenchmark>? Benchmarks { get; init; }
+}
+
+public sealed record OdPurchase(int Time, string Key);
+
+/// <summary>pct = share of players on this hero who did worse (0.8 = better than 80%).</summary>
+public sealed record OdBenchmark(double? Raw, double? Pct);
