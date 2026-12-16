@@ -130,7 +130,7 @@
   .off-note { display: none; color: var(--accent); font-size: 13px; padding: 10px 4px; }
   body.off-picks .off-note[data-off=picks], body.off-items .off-note[data-off=items], body.off-game_plan .off-note[data-off=game_plan],
   body.off-reviews .off-note[data-off=reviews], body.off-hero_pool .off-note[data-off=hero_pool] { display: block; }
-  body.off-picks #picks, body.off-picks #unknown, body.off-picks #coach-picks,
+  body.off-picks #picks, body.off-picks #pickControls, body.off-picks #unknown, body.off-picks #coach-picks,
   body.off-items #items,
   body.off-coach_explain #coach-picks, body.off-coach_explain #coach-items, body.off-coach_explain #coach-profile,
   body.off-hero_pool #profile, body.off-hero_pool #coach-profile, body.off-hero_pool #profileControls,
@@ -180,7 +180,7 @@
       <button class="tab" data-tab="settings">Settings</button>
     </div>
     <div class="panel active" id="panel-picks">
-    <div class="controls">
+    <div class="controls" id="pickControls">
       <label>Role
         <select id="role">
           <option value="">Any</option>

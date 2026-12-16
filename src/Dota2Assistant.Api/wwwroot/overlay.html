@@ -81,9 +81,13 @@ async function tipBanner() {
 }
 
 // The coach's top 3 for this game, when it has answered (null while it thinks or when it's not available).
+// coachThinking is true while the coach is still choosing (202), so the page can say so instead of "turned off".
+let coachThinking = false;
 async function coachItems() {
+  coachThinking = false;
   if (!on("smart_items")) return null;
   const r = await fetch("/coach/items/smart").catch(() => null);
+  coachThinking = r?.status === 202;
   if (!r || r.status !== 200) return null;
   const b = await r.json().catch(() => null);
   return b?.items?.length ? b.items : null;
@@ -93,7 +97,7 @@ async function showItems(gold) {
   $("right").innerHTML = `<span class="gold">${gold}</span> gold`;
   const coach = await coachItems();
   if (!on("items") && !coach) {
-    $("main").innerHTML = await tipBanner() + `<div class="msg">${on("smart_items") ? "The coach is choosing your items…" : "Item suggestions are turned off."}</div>`;
+    $("main").innerHTML = await tipBanner() + `<div class="msg">${coachThinking ? "The coach is choosing your items…" : "Item suggestions are turned off."}</div>`;
     return;
   }
   const s = on("items") ? await json("/items/suggest?top=5") : { gold, items: [] };

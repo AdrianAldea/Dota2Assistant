@@ -5,6 +5,8 @@ using Dota2Assistant.Api.Data;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
+using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.State;
@@ -82,13 +84,13 @@ public class BackgroundServiceTests
         """;
 
     private static (PostMatchReviewService Service, string Path) ReviewService(FakeOpenDota openDota, FakeTimeProvider time,
-        ICoachLlm llm, GameStateStore game)
+        ICoachLlm llm, GameStateStore game, FeatureSwitches? features = null)
     {
         var path = TempFile("reviews.json");
         var repo = Repo();
         var reviewer = new MatchReviewer(Client(openDota, time), new MatchFactsBuilder(repo), new ReviewStore(path), llm, time);
         var service = new PostMatchReviewService(reviewer, llm, new CoachOptions(), game, repo, time,
-            NullLogger<PostMatchReviewService>.Instance);
+            NullLogger<PostMatchReviewService>.Instance, features);
         return (service, path);
     }
 
@@ -255,6 +257,114 @@ public class BackgroundServiceTests
         // It tried again after the failure instead of stopping.
         Assert.False(service.ExecuteTask!.IsCompleted);
         Assert.False(repo.IsLoaded);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    // ---- On/off switches (Settings tab): a loop that is off idles, and starts working as soon as it's back on ----
+
+    /// <summary>Moves the fake clock in steps without expecting anything to happen.</summary>
+    private static async Task Idle(FakeTimeProvider time, TimeSpan step, int steps)
+    {
+        for (var i = 0; i < steps; i++)
+        {
+            time.Advance(step);
+            await Task.Delay(10);
+        }
+    }
+
+    [Fact]
+    public async Task Review_service_idles_while_reviews_are_off_and_resumes_when_turned_on()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var parsed = UnparsedMatch.Replace("\"match_id\":42,", "\"match_id\":42,\"version\":21,");
+        var openDota = new FakeOpenDota(_ => Json(parsed));
+        var switches = new FeatureSwitches();
+        switches.Set(Feature.Reviews, false);
+        var (service, path) = ReviewService(openDota, time, new FakeCoach(), PostGame(42), switches);
+        try
+        {
+            await service.StartAsync(CancellationToken.None);
+            // 15 minutes on the post-game screen with reviews off: nothing queued, OpenDota never asked.
+            await Idle(time, TimeSpan.FromSeconds(15), 60);
+            Assert.Empty(openDota.Requests);
+            Assert.Empty(service.Pending);
+            Assert.False(service.ExecuteTask!.IsCompleted);
+
+            switches.Set(Feature.Reviews, true);
+            await RunUntil(time, () => File.Exists(path) && service.Pending.Count == 0, TimeSpan.FromSeconds(15));
+            Assert.NotEmpty(openDota.Requests);
+            await service.StopAsync(CancellationToken.None);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Hero_pool_service_idles_while_off_and_fetches_once_turned_on()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var openDota = new FakeOpenDota(_ => Json("""[{"hero_id":104,"games":40,"win":24,"last_played":1765900000}]"""));
+        var switches = new FeatureSwitches();
+        switches.Set(Feature.HeroPool, false);
+        var pool = new HeroPool(TempFile("pool.json"));
+        var service = new HeroPoolService(pool, Client(openDota, time), Repo(), new GameStateStore(),
+            new DraftOptions { SteamId = "39734277" }, time, NullLogger<HeroPoolService>.Instance, switches);
+        try
+        {
+            await service.StartAsync(CancellationToken.None);
+            await Idle(time, TimeSpan.FromMinutes(1), 10);
+            Assert.Empty(openDota.Requests);
+            Assert.Null(pool.Current);
+
+            switches.Set(Feature.HeroPool, true);
+            await RunUntil(time, () => pool.Current is not null, TimeSpan.FromMinutes(1));
+            Assert.Equal(40, pool.Current!.TotalGames);
+            await service.StopAsync(CancellationToken.None);
+        }
+        finally { File.Delete(pool.Path); }
+    }
+
+    [Fact]
+    public async Task Live_tips_stop_while_off_and_come_back_when_turned_on()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var switches = new FeatureSwitches();
+        switches.Set(Feature.LiveTips, false);
+        var repo = Repo();
+        var game = new GameStateStore();
+        var feed = new LiveTipFeed();
+        var coach = new FakeCoach { Answer = (_, _) => "Buy it now." };
+        var service = new LiveCoachService(new LiveCoach(coach, new CoachOptions(), feed, time), new CoachOptions(), game,
+            new CurrentDraft(), new EnemyItemLog(), new ItemSuggester(repo), repo, time,
+            NullLogger<LiveCoachService>.Instance, switches);
+
+        // A running match with lots of gold: an affordable-item tip is due at once. The state is sent again every
+        // step, as Dota does, so it never counts as stale.
+        void SendState() => game.Update(new GameState
+        {
+            Map = new MapState { Matchid = "7", GameState = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS", ClockTime = 900 },
+            Player = new PlayerState { Gold = 20000 },
+            Hero = new HeroState { Name = "npc_dota_hero_legion_commander", Level = 12 },
+        }, "{}", time.GetUtcNow());
+
+        await service.StartAsync(CancellationToken.None);
+        for (var i = 0; i < 30; i++)
+        {
+            SendState();
+            time.Advance(TimeSpan.FromSeconds(2));
+            await Task.Delay(10);
+        }
+        Assert.Empty(feed.All);
+        Assert.Empty(coach.Calls);
+        Assert.False(service.ExecuteTask!.IsCompleted);
+
+        switches.Set(Feature.LiveTips, true);
+        for (var i = 0; i < 200 && feed.All.Count == 0; i++)
+        {
+            SendState();
+            time.Advance(TimeSpan.FromSeconds(2));
+            await Task.Delay(10);
+        }
+        Assert.NotEmpty(feed.All);
         await service.StopAsync(CancellationToken.None);
     }
 }

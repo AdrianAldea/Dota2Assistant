@@ -91,4 +91,103 @@ public class FeatureEndpointTests
         Assert.False((await (await http.GetAsync("/coach/tips")).Json()).GetProperty("enabled").GetBoolean());
         Assert.False((await (await http.GetAsync("/profile")).Json()).GetProperty("enabled").GetBoolean());
     }
+
+    [Fact]
+    public async Task Switching_back_on_works_again()
+    {
+        using var app = new TestApp();
+        var http = app.CreateClient();
+
+        (await http.PutAsJsonAsync("/features/picks", new { on = false })).Dispose();
+        using var off = await http.PostObject("/draft/suggest", new { enemies = new[] { "Riki" } });
+        (await http.PutAsJsonAsync("/features/picks", new { on = true })).Dispose();
+        using var on = await http.PostObject("/draft/suggest", new { enemies = new[] { "Riki" } });
+
+        Assert.Equal(HttpStatusCode.Forbidden, off.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+    }
+
+    [Fact]
+    public async Task One_feature_off_leaves_the_others_working()
+    {
+        using var app = new TestApp();
+        app.Get<FeatureSwitches>().Set(Feature.CoachExplain, false);
+        var http = app.CreateClient();
+
+        using var picks = await http.PostObject("/draft/suggest", new { enemies = new[] { "Riki" } });
+        using var why = await http.PostObject("/coach/why/pick", new { hero = "Legion Commander", enemies = new[] { "Riki" } });
+        using var explain = await http.PostObject("/coach/draft", new { enemies = new[] { "Riki" } });
+
+        Assert.Equal(HttpStatusCode.OK, picks.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, why.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, explain.StatusCode);
+    }
+
+    [Fact]
+    public async Task Coach_read_of_the_hero_pool_needs_both_switches()
+    {
+        using var app = new TestApp();
+        var switches = app.Get<FeatureSwitches>();
+        var http = app.CreateClient();
+
+        switches.Set(Feature.HeroPool, false);
+        using var poolOff = await http.PostAsync("/coach/profile", null);
+        switches.Set(Feature.HeroPool, true);
+        switches.Set(Feature.CoachExplain, false);
+        using var coachOff = await http.PostAsync("/coach/profile", null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, poolOff.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, coachOff.StatusCode);
+    }
+
+    [Fact]
+    public async Task Hero_pool_switch_removes_the_pool_bonus_from_the_pick_list()
+    {
+        using var app = new TestApp();
+        await app.Get<Dota2Assistant.Core.Draft.HeroPool>().SetAsync(Dota2Assistant.Core.Draft.HeroPool.Build(1,
+            [new() { HeroId = TestData.Clinkz, Games = 80, Win = 50, LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds() }],
+            id => app.Get<Dota2Assistant.Core.Data.DotaDataRepository>().GetHero(id), DateTimeOffset.UtcNow, 180), default);
+        var http = app.CreateClient();
+
+        async Task<bool> ClinkzIsComfort()
+        {
+            var body = await (await http.PostObject("/draft/suggest", new { enemies = new[] { "Riki" }, top = 50 })).Json();
+            return body.GetProperty("picks").EnumerateArray()
+                .Single(p => p.GetProperty("hero").GetProperty("id").GetInt32() == TestData.Clinkz).GetProperty("is_comfort").GetBoolean();
+        }
+
+        Assert.True(await ClinkzIsComfort());
+        app.Get<FeatureSwitches>().Set(Feature.HeroPool, false);
+        Assert.False(await ClinkzIsComfort());
+    }
+
+    // The pages hide a feature that is off with CSS rules on body.off-<key>, and read the switches from /features.
+    // A new feature added to FeatureSwitches.All without a rule would stay visible on the page while off.
+    [Fact]
+    public async Task Draft_page_has_a_hide_rule_for_every_switch()
+    {
+        using var app = new TestApp();
+        var page = await app.CreateClient().GetStringAsync("/");
+
+        Assert.Contains("fetch(\"/features\")", page);
+        // The two screen readers are in the overlay app, not on this page (see the overlay's tray menu).
+        var onThisPage = FeatureSwitches.All.Where(f => f.Key is not (Feature.ScreenHeroes or Feature.ScreenItems));
+        Assert.All(onThisPage, f => Assert.Contains($"body.off-{f.Key} ", page));
+    }
+
+    [Theory]
+    [InlineData(Feature.Picks)]
+    [InlineData(Feature.Items)]
+    [InlineData(Feature.GamePlan)]
+    [InlineData(Feature.LiveTips)]
+    [InlineData(Feature.SmartItems)]
+    [InlineData(Feature.Ask)]
+    public async Task Overlay_page_checks_the_switches_it_shows(string key)
+    {
+        using var app = new TestApp();
+        var page = await app.CreateClient().GetStringAsync("/overlay.html");
+
+        Assert.Contains("json(\"/features\")", page);
+        Assert.Contains($"on(\"{key}\")", page);
+    }
 }

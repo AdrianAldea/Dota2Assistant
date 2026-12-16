@@ -20,7 +20,8 @@ public sealed record PendingReview(ReviewTarget Target, DateTimeOffset EndedAt)
 /// Reviews your matches by itself. When Dota reports the post-game screen, the match is queued. OpenDota needs a few
 /// minutes to get it, and longer to parse the replay (which adds deaths by hero, last hits per minute and item timings),
 /// so it is tried every few minutes: with the detailed stats once parsed, or with basic stats after 20 minutes.
-/// Turned on and off with "Match reviews" on the Settings tab; matches that end while it's off are not reviewed.
+/// Turned on and off with "Match reviews" on the Settings tab. While it's off nothing is queued or tried; matches already
+/// queued wait, and are tried again once it's back on.
 /// </summary>
 public sealed class PostMatchReviewService(
     MatchReviewer reviewer,
