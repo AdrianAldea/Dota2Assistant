@@ -70,11 +70,24 @@ async function tipBanner() {
   return `<div class="tip"><small>${esc(last.clock)}</small>${esc(last.text)}</div>`;
 }
 
+// The coach's top 3 for this game, when it has answered (null while it thinks or when it's not available).
+async function coachItems() {
+  const r = await fetch("/coach/items/smart").catch(() => null);
+  if (!r || r.status !== 200) return null;
+  const b = await r.json().catch(() => null);
+  return b?.items?.length ? b.items : null;
+}
+
 async function showItems() {
   const s = await json("/items/suggest?top=5");
   if (!s) { $("main").innerHTML = `<div class="msg">Waiting for your hero…</div>`; return; }
   $("right").innerHTML = `<span class="gold">${s.gold}</span> gold`;
-  $("main").innerHTML = await tipBanner() + s.items.map((it, i) => `<div class="row"><span class="n">${i + 1}</span>
+  const coach = await coachItems();
+  // The coach's picks replace the rules' list; the "why" line then shows the coach's reason.
+  const list = coach
+    ? coach.map(c => ({ name: c.name + " ★", reasons: [c.reason], can_afford: c.can_afford, remaining_cost: c.remaining_cost }))
+    : s.items;
+  $("main").innerHTML = await tipBanner() + list.map((it, i) => `<div class="row"><span class="n">${i + 1}</span>
       <div><div class="name">${esc(it.name)}</div><div class="why">${esc(it.reasons.join(" · "))}</div></div>
       <span class="val">${it.can_afford ? `<span class="buy">BUY</span>` : `<span class="more">need ${it.remaining_cost - s.gold}</span>`}</span></div>`).join("")
     || `<div class="msg">No suggestions.</div>`;

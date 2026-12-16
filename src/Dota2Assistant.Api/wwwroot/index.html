@@ -171,6 +171,7 @@
       <div class="coach" id="coach-ask">
         <input id="askInput" type="text" maxlength="300" placeholder="Ask anything about this game, e.g. how do I fight Lion? (Enter)" style="width:100%;box-sizing:border-box">
       </div>
+      <div id="coachItems"></div>
       <div id="items"><div class="empty">Waiting for your hero from Dota 2…</div></div>
       <div class="tips" id="tips"></div>
     </div>
@@ -503,6 +504,18 @@ async function reviewNow() {
 }
 $("reviewBtn").addEventListener("click", reviewNow);
 
+// ---- The coach's top 3 next items for this game (re-ranked from the list below) ----
+async function loadCoachItems() {
+  const r = await fetch("/coach/items/smart").catch(() => null);
+  if (!r) return;
+  if (r.status === 202) { $("coachItems").innerHTML = `<div class="threats">The coach is choosing your next items…</div>`; return; }
+  const b = await r.json().catch(() => null);
+  if (!r.ok || !b?.items?.length) { $("coachItems").innerHTML = ""; return; }
+  $("coachItems").innerHTML = `<div class="tips"><h3>Coach's top 3 for this game</h3>` + b.items.map((i, n) =>
+    `<div class="tip"><small>${n + 1}</small><strong>${esc(i.name)}</strong>${i.can_afford ? ` <span class="buy">BUY NOW</span>` : ""} · ${esc(i.reason)}</div>`
+  ).join("") + `</div>`;
+}
+
 // ---- Ask a question about the live game (the overlay has the same with Ctrl+Alt+A) ----
 $("askInput").addEventListener("keydown", async e => {
   if (e.key !== "Enter" || !$("askInput").value.trim()) return;
@@ -556,7 +569,7 @@ async function loadTips() {
     `<div class="tip"><small>${esc(x.clock)}</small>${esc(x.text)}</div>`).join("");
 }
 
-setInterval(() => { if ($("panel-items").classList.contains("active")) { loadItems(); loadTips(); } }, 3000);
+setInterval(() => { if ($("panel-items").classList.contains("active")) { loadItems(); loadTips(); loadCoachItems(); } }, 3000);
 setInterval(() => { if ($("panel-reviews").classList.contains("active")) loadReviews(); }, 15000);
 
 // Shows the live game phase and your hero from Dota 2 (step 1), if the game is running.

@@ -40,5 +40,8 @@ public sealed class CoachOptions
     /// <summary>Review each match by itself after it ends (needs OpenDota to have it, usually a few minutes).</summary>
     public bool AutoReview { get; set; } = true;
 
+    /// <summary>The coach re-ranks the item suggestions for your exact game (overlay and Items tab).</summary>
+    public bool SmartItems { get; set; } = true;
+
     public bool UseClaude => string.Equals(Provider?.Trim(), "Claude", StringComparison.OrdinalIgnoreCase);
 }
