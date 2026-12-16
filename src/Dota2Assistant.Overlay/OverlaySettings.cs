@@ -30,6 +30,12 @@ public sealed record OverlaySettings
     /// <summary>Keep a few screenshots of hero selection in the settings folder, to teach the reader that layout.</summary>
     public bool SavePickScreens { get; init; }
 
+    /// <summary>Read enemy items from the bottom of the Dota screen when you select an enemy hero.</summary>
+    public bool ReadItemsFromScreen { get; init; } = true;
+
+    /// <summary>Keep a few pictures of the bottom HUD in the settings folder (item-screens), to check and tune the item reader.</summary>
+    public bool SaveItemScreens { get; init; }
+
     public static readonly string Folder =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Dota2Assistant");
 

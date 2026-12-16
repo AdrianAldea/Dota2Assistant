@@ -132,3 +132,9 @@ public sealed record OdPlayerHero
     public int Games { get; init; }
     public int Win { get; init; }
 }
+
+/// <summary>/constants/hero_abilities: the abilities of one hero, by internal name ("antimage_blink").</summary>
+public sealed record OdHeroAbilities
+{
+    public List<string> Abilities { get; init; } = [];
+}

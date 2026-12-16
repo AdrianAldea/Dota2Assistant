@@ -29,6 +29,7 @@ internal sealed class OverlayForm : Form
     readonly System.Windows.Forms.Timer retryTimer = new() { Interval = 3000 };
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(2) };
     readonly HeroScreenWatcher heroWatcher;
+    readonly ItemScreenWatcher itemWatcher;
     ToolStripMenuItem showItem = null!, clickThroughItem = null!, opacityMenu = null!;
     bool webReady;
     // While you type a question the overlay takes the keyboard; this is the window (Dota) to give it back to.
@@ -80,6 +81,7 @@ internal sealed class OverlayForm : Form
         };
         retryTimer.Tick += async (_, _) => await TryLoadOverlayAsync();
         heroWatcher = new HeroScreenWatcher(settings) { Enabled = settings.ReadHeroesFromScreen };
+        itemWatcher = new ItemScreenWatcher(settings) { Enabled = settings.ReadItemsFromScreen };
     }
 
     // Never steal focus from the game, and stay out of the taskbar and Alt+Tab.
@@ -162,6 +164,7 @@ internal sealed class OverlayForm : Form
         retryTimer.Dispose();
         http.Dispose();
         heroWatcher.Dispose();
+        itemWatcher.Dispose();
         Win32.DestroyIcon(iconHandle);
         base.OnFormClosed(e);
     }
@@ -254,6 +257,14 @@ internal sealed class OverlayForm : Form
         settings.Save();
     }
 
+    void SetReadItems(ToolStripMenuItem item)
+    {
+        item.Checked = !item.Checked;
+        settings = settings with { ReadItemsFromScreen = item.Checked };
+        itemWatcher.Enabled = item.Checked;
+        settings.Save();
+    }
+
     void SetOpacity(double opacity)
     {
         settings = settings with { Opacity = Math.Clamp(opacity, 0.2, 1.0) };
@@ -326,6 +337,7 @@ internal sealed class OverlayForm : Form
             new ToolStripMenuItem($"Ask the coach ({AskKeys})", null, (_, _) => BeginAsk()),
             opacityMenu,
             new ToolStripMenuItem("Recognize heroes on screen", null, (item, _) => SetReadHeroes((ToolStripMenuItem)item!)) { Checked = settings.ReadHeroesFromScreen },
+            new ToolStripMenuItem("Read enemy items on screen", null, (item, _) => SetReadItems((ToolStripMenuItem)item!)) { Checked = settings.ReadItemsFromScreen },
             new ToolStripSeparator(),
             new ToolStripMenuItem("Open draft page", null, (_, _) => OpenInBrowser(settings.BaseUrl)),
             new ToolStripMenuItem("Reload", null, async (_, _) => await TryLoadOverlayAsync()),

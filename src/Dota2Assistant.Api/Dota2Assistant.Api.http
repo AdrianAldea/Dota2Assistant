@@ -119,3 +119,12 @@ Content-Type: application/json
 
 ### The coach's read of your hero pool
 POST {{host}}/coach/profile
+
+### Enemy items seen on screen this match
+GET {{host}}/detect/items
+
+### Pretend the overlay saw Shadow Fiend's items (needs a running match and SF in the draft)
+POST {{host}}/detect/items
+Content-Type: application/json
+
+{ "hero_id": 11, "items": ["blink", "black_king_bar"] }

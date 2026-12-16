@@ -91,6 +91,9 @@ builder.Services.AddHttpClient("steam", http => http.Timeout = TimeSpan.FromSeco
 builder.Services.AddSingleton<EnemyDetectionService>();
 // Heroes the overlay recognizes on the Dota screen
 builder.Services.AddSingleton<ScreenDraft>();
+// Enemy items the overlay reads from the bottom HUD when you click an enemy hero.
+builder.Services.AddSingleton<EnemyItemLog>();
+builder.Services.AddSingleton<HeroAbilities>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<EnemyDetectionService>());
 
 var app = builder.Build();

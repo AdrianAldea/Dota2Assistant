@@ -16,6 +16,7 @@ public sealed class LiveCoachService(
     CoachOptions options,
     GameStateStore game,
     CurrentDraft draft,
+    EnemyItemLog enemyItems,
     ItemSuggester items,
     DotaDataRepository data,
     TimeProvider clock,
@@ -66,6 +67,7 @@ public sealed class LiveCoachService(
             GameTime = state.Map.ClockTime ?? 0,
             OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
             Enemies = draft.State.Enemies,
+            EnemyItems = enemyItems.ForSuggester(),
             Top = 6,
         });
         if (suggestions is null) return;
@@ -74,9 +76,28 @@ public sealed class LiveCoachService(
             suggestions.Hero,
             suggestions.EnemyThreats,
             suggestions.Items,
-            name => data.FindItem(name)?.Cost);
+            name => data.FindItem(name)?.Cost,
+            EnemyItemNews());
 
         if (await coach.StepAsync(state, context, ct) is { } tip)
             log.LogInformation("Live tip at {Clock} ({Kind}): {Text}", LiveTipRules.Clock(tip.ClockTime), tip.Kind, tip.Text);
     }
+
+    // Enemy items the overlay saw, with what they give the enemy and the 2 best answers (for the enemy item tip).
+    private List<EnemyItemNews> EnemyItemNews() =>
+    [
+        .. enemyItems.All.Select(seen =>
+        {
+            var item = data.FindItem(seen.ItemKey);
+            var threats = EnemyItemThreats.For(seen.ItemKey);
+            var answers = threats
+                .SelectMany(t => ItemRules.Answers.GetValueOrDefault(t) ?? [])
+                .OrderByDescending(a => a.Weight)
+                .Select(a => data.FindItem(a.ItemKey)?.DisplayName)
+                .OfType<string>().Distinct().Take(2).ToList();
+            return new EnemyItemNews(data.GetHero(seen.HeroId)?.LocalizedName ?? $"hero {seen.HeroId}",
+                item?.DisplayName ?? seen.ItemKey, item?.Cost ?? 0, seen.FirstSeenClock,
+                [.. threats.Select(ItemRules.Describe)], answers);
+        }),
+    ];
 }

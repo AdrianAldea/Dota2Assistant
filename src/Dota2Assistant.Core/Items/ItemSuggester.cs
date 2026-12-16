@@ -20,6 +20,9 @@ public sealed record ItemRequest
     /// <summary>Enemy heroes, any name form.</summary>
     public List<string> Enemies { get; init; } = [];
 
+    /// <summary>Enemy items seen on screen by the overlay. They add threats like the heroes do (Blink → escapes).</summary>
+    public List<EnemyItem> EnemyItems { get; init; } = [];
+
     public int Top { get; init; } = 6;
 }
 
@@ -84,12 +87,25 @@ public sealed class ItemSuggester(DotaDataRepository data)
             .DistinctBy(e => e.Id)
             .ToList();
 
+        // Seen enemy items, as (enemy, item name, threat). An item of an enemy not in the draft still counts.
+        var itemThreats = request.EnemyItems
+            .Select(i => (Hero: int.TryParse(i.Enemy, out var hid) ? data.GetHero(hid) : data.FindHero(i.Enemy), Item: data.FindItem(i.ItemKey)))
+            .Where(x => x.Hero is not null && x.Item is not null)
+            .SelectMany(x => EnemyItemThreats.For(x.Item!.Key).Select(t => (Hero: x.Hero!, Item: x.Item!.DisplayName, Threat: t)))
+            .ToList();
+        foreach (var extra in itemThreats.Select(x => x.Hero).Where(h => enemies.All(e => e.Id != h.Id)).DistinctBy(h => h.Id))
+            enemies.Add(extra);
+
         var threatInfo = enemies
-            .Select(e => new EnemyThreatInfo(e.LocalizedName, EnemyThreats.For(e.Name).Select(ItemRules.Describe).ToList()))
+            .Select(e => new EnemyThreatInfo(e.LocalizedName, EnemyThreats.For(e.Name).Select(ItemRules.Describe)
+                .Concat(itemThreats.Where(x => x.Hero.Id == e.Id).Select(x => $"{ItemRules.Describe(x.Threat)} ({x.Item})"))
+                .Distinct().ToList()))
             .ToList();
 
+        // An enemy's item adds its threat like one more enemy would (the strength is still capped at MaxEnemiesPerThreat).
         var enemiesByThreat = enemies
             .SelectMany(e => EnemyThreats.For(e.Name).Select(t => (Threat: t, Enemy: e.LocalizedName)))
+            .Concat(itemThreats.Select(x => (x.Threat, Enemy: $"{x.Hero.LocalizedName}'s {x.Item}")))
             .GroupBy(x => x.Threat, x => x.Enemy);
 
         foreach (var group in enemiesByThreat)

@@ -13,6 +13,7 @@ public enum TipKind
     Buyback,
     PowerSpike,
     AffordItem,
+    EnemyItem,
 }
 
 /// <summary>
@@ -34,18 +35,25 @@ public sealed record LiveTip(DateTimeOffset At, int ClockTime, TipKind Kind, str
 /// <param name="Enemies">Enemy heroes and what they bring (invisible, magic damage...).</param>
 /// <param name="Items">Item suggestions for right now, best first.</param>
 /// <param name="ItemCost">Cost of an item by GSI name (item_blink), or null if unknown.</param>
+/// <param name="EnemyItems">Enemy items the overlay saw on screen this match, or null when it saw none.</param>
 public sealed record LiveContext(
     string Hero,
     IReadOnlyList<EnemyThreatInfo> Enemies,
     IReadOnlyList<ItemSuggestion> Items,
-    Func<string, int?> ItemCost);
+    Func<string, int?> ItemCost,
+    IReadOnlyList<EnemyItemNews>? EnemyItems = null);
+
+/// <summary>An enemy item seen on screen, with the items that answer it.</summary>
+/// <param name="Answers">Display names of items that counter it (from <see cref="ItemRules"/>), best first.</param>
+public sealed record EnemyItemNews(string Enemy, string Item, int Cost, int FirstSeenClock, IReadOnlyList<string> Threats, IReadOnlyList<string> Answers);
 
 /// <summary>
 /// Rule-based detection of moments that deserve a short tip during a match. Our code decides WHEN to speak and
 /// collects the facts; the model only phrases them. Feed it every game state with <see cref="Observe"/>.
 ///
-/// Dota only sends your own hero's data to players, so the rules cannot see enemy items or who killed you.
-/// They use your deaths, gold, level, items, the clock, the draft, and Roshan kills from GSI events.
+/// Dota only sends your own hero's data to players, so the rules cannot see who killed you, and see enemy items only
+/// when the overlay has read them off the screen. They use your deaths, gold, level, items, the clock, the draft,
+/// Roshan kills from GSI events, and those enemy items.
 /// Not thread-safe: one instance per game, used by one background loop.
 /// </summary>
 public sealed class LiveTipRules
@@ -101,6 +109,7 @@ public sealed class LiveTipRules
         Buyback(state, clock, triggers);
         PowerSpikes(state, context, triggers);
         Afford(state, context, triggers);
+        EnemyItems(context, clock, triggers);
 
         return triggers
             .Where(t => !_fired.Contains(t.Key))
@@ -254,6 +263,30 @@ public sealed class LiveTipRules
         };
         triggers.Add(new TipTrigger(TipKind.AffordItem, $"afford-{top.Key}", facts,
             $"You can buy {top.Name} now.", 1));
+    }
+
+    // Enemy items worth a tip: big items (2,500 gold or more) and items that change what you should buy.
+    // Only for items seen in the last 2 minutes, so a tip never comes long after the fact.
+    public const int EnemyItemRecentSeconds = 120;
+
+    // "SF has Blink Dagger: consider Orchid": seen on screen by the overlay.
+    private static void EnemyItems(LiveContext context, int clock, List<TipTrigger> triggers)
+    {
+        foreach (var news in context.EnemyItems ?? [])
+        {
+            if (clock - news.FirstSeenClock > EnemyItemRecentSeconds) continue;
+            if (news.Cost < PowerSpikeItemCost && news.Answers.Count == 0) continue;
+
+            var facts = new List<string> { $"The enemy {news.Enemy} has {news.Item} ({news.Cost} gold), first seen at {Clock(news.FirstSeenClock)}." };
+            if (news.Threats.Count > 0) facts.Add($"It gives them: {string.Join(", ", news.Threats)}.");
+            if (news.Answers.Count > 0) facts.Add($"Items that answer it: {string.Join(", ", news.Answers)}.");
+            facts.Add($"I am playing {context.Hero}. Say what changes for me.");
+
+            var fallback = news.Answers.Count > 0
+                ? $"{news.Enemy} has {news.Item}. Consider {news.Answers[0]}."
+                : $"{news.Enemy} has {news.Item}: be careful in fights.";
+            triggers.Add(new TipTrigger(TipKind.EnemyItem, $"enemy-item-{news.Enemy}-{news.Item}", facts, fallback, 2));
+        }
     }
 
     private static IEnumerable<string> OwnedItems(GameState state) =>

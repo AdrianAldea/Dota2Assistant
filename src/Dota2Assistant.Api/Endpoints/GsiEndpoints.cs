@@ -1,3 +1,4 @@
+using Dota2Assistant.Core.Items;
 using Dota2Assistant.Api.Data;
 using Dota2Assistant.Core.Detection;
 using Dota2Assistant.Core.Draft;
@@ -12,7 +13,7 @@ public static class GsiEndpoints
     {
         // Dota 2 posts the game state here (see gsi/gamestate_integration_dota2assistant.cfg).
         app.MapPost("/gsi", async (HttpRequest request, GameStateStore store, GameEventFormatter formatter,
-            CurrentDraft draft, ScreenDraft screen, TimeProvider clock, ILogger<GameStateStore> log) =>
+            CurrentDraft draft, ScreenDraft screen, EnemyItemLog enemyItems, TimeProvider clock, ILogger<GameStateStore> log) =>
         {
             using var reader = new StreamReader(request.Body);
             var json = await reader.ReadToEndAsync();
@@ -45,6 +46,7 @@ public static class GsiEndpoints
                 {
                     draft.Set(new DraftState { Source = "new-match" });
                     screen.Reset();
+                    enemyItems.Clear();
                 }
             }
 
