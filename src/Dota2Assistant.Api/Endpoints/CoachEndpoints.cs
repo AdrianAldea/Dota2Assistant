@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Dota2Assistant.Api.Coach;
 using Dota2Assistant.Core.Coach;
@@ -17,9 +16,6 @@ namespace Dota2Assistant.Api.Endpoints;
 /// </summary>
 public static class CoachEndpoints
 {
-    // Keyed by model + prompt. Holds the running request too, so the overlay polling every 2 seconds never starts a second one.
-    private static readonly ConcurrentDictionary<string, Task<string>> Cache = new();
-    private const int MaxCacheEntries = 200;
 
     public static void MapCoachEndpoints(this IEndpointRouteBuilder app)
     {
@@ -32,7 +28,7 @@ public static class CoachEndpoints
         });
 
         app.MapPost("/coach/draft", async (DraftRequest request, PickSuggester suggester, DotaDataRepository data,
-            ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
 
@@ -40,11 +36,11 @@ public static class CoachEndpoints
             if (suggestion.Enemies.Count == 0)
                 return Results.BadRequest(new { message = "Add at least one enemy hero first." });
 
-            return await AskAsync(coach, CoachPrompts.ForDraft(suggestion), log, ct);
+            return await AskAsync(cache, coach, CoachPrompts.ForDraft(suggestion), log, ct);
         });
 
         app.MapGet("/coach/items", async (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
 
@@ -53,20 +49,11 @@ public static class CoachEndpoints
                 return Results.NotFound(new { message = "No hero yet. Pick a hero in Dota 2 first." });
 
             // Gold changes every second; rounding it down lets the cache answer the same situation again.
-            var suggestion = suggester.Suggest(new ItemRequest
-            {
-                Hero = state.Hero.Name,
-                Gold = (state.Player?.Gold ?? 0) / 250 * 250,
-                GameTime = state.Map?.ClockTime ?? 0,
-                OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
-                Enemies = draft.State.Enemies,
-                EnemyItems = enemyItems.ForSuggester(),
-                Top = 6,
-            });
+            var suggestion = suggester.Suggest(LiveGame.ItemRequest(state, draft.State, enemyItems, goldStep: 250)!);
             if (suggestion is null)
                 return Results.NotFound(new { message = $"Unknown hero '{state.Hero.Name}'" });
 
-            return await AskAsync(coach, CoachPrompts.ForItems(suggestion), log, ct);
+            return await AskAsync(cache, coach, CoachPrompts.ForItems(suggestion), log, ct);
         });
 
         // Live tips given in this match, newest last. The overlay and the Items tab poll this.
@@ -88,7 +75,7 @@ public static class CoachEndpoints
         // The first call for a situation returns 202 (pending) at once and asks the model in the background,
         // so the overlay never waits; it shows the rules' list until the coach's answer is ready.
         app.MapGet("/coach/items/smart", (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachOptions options) =>
+            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, CoachOptions options) =>
         {
             if (!options.SmartItems)
                 return Results.NotFound(new { message = "Turned off (Coach:SmartItems)." });
@@ -98,17 +85,8 @@ public static class CoachEndpoints
                 return Results.NotFound(new { message = "No hero yet. Pick a hero in Dota 2 first." });
 
             var gold = state.Player?.Gold ?? 0;
-            var request = new ItemRequest
-            {
-                Hero = state.Hero.Name,
-                // Rounded down to 1,000: the ranking only changes with big gold swings, so the cache answers in between.
-                Gold = gold / 1000 * 1000,
-                GameTime = state.Map?.ClockTime ?? 0,
-                OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
-                Enemies = draft.State.Enemies,
-                EnemyItems = enemyItems.ForSuggester(),
-                Top = SmartItems.Candidates,
-            };
+            // Gold rounded down to 1,000: the ranking only changes with big gold swings, so the cache answers in between.
+            var request = LiveGame.ItemRequest(state, draft.State, enemyItems, goldStep: 1000, top: SmartItems.Candidates)!;
             if (suggester.Suggest(request) is not { Items.Count: > 0 } suggestions)
                 return Results.NotFound(new { message = "No item suggestions right now." });
 
@@ -120,7 +98,7 @@ public static class CoachEndpoints
                 suggestions with { Items = [] }, [], [], [], name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""));
             var prompt = SmartItems.Prompt(facts, suggestions.Items);
 
-            var task = Cached(coach, SmartItems.System, prompt, coach.Fast);
+            var task = Cached(cache, coach, SmartItems.System, prompt, coach.Fast);
             if (!task.IsCompleted)
                 return Results.Accepted(value: new { pending = true });
             if (!task.IsCompletedSuccessfully)
@@ -147,7 +125,7 @@ public static class CoachEndpoints
         // A question during the match (overlay hotkey or the Items tab), answered from the live game.
         app.MapPost("/coach/ask", async (AskRequest request, ItemSuggester suggester, DotaDataRepository data,
             GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, LiveCoach live, LiveTipFeed tips,
-            ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
             if (string.IsNullOrWhiteSpace(request.Question))
@@ -157,29 +135,20 @@ public static class CoachEndpoints
 
             var state = game.Current;
             // Same suggestions as the Items tab. Gold is rounded so the same question in the same situation hits the cache.
-            var items = string.IsNullOrEmpty(state?.Hero?.Name) ? null : suggester.Suggest(new ItemRequest
-            {
-                Hero = state.Hero.Name,
-                Gold = (state.Player?.Gold ?? 0) / 100 * 100,
-                GameTime = state.Map?.ClockTime ?? 0,
-                OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
-                Enemies = draft.State.Enemies,
-                EnemyItems = enemyItems.ForSuggester(),
-                Top = 6,
-            });
-            var allies = draft.State.Allies
-                .Select(a => (int.TryParse(a, out var id) ? data.GetHero(id) : data.FindHero(a))?.LocalizedName)
-                .OfType<string>().ToList();
+            var items = LiveGame.ItemRequest(state, draft.State, enemyItems, goldStep: 100) is { } itemRequest
+                ? suggester.Suggest(itemRequest)
+                : null;
+            var allies = draft.State.Allies.Select(a => data.Resolve(a)?.LocalizedName).OfType<string>().ToList();
 
             var facts = GameQuestion.Facts(state, items, allies, live.RoshanKills, tips.All,
                 name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""),
                 enemyItems.Describe(id => data.GetHero(id)?.LocalizedName, key => data.FindItem(key)?.DisplayName));
-            return await AskAsync(coach, CoachPrompts.ForQuestion(request.Question, facts), log, ct, CoachPrompts.AskSystem);
+            return await AskAsync(cache, coach, CoachPrompts.ForQuestion(request.Question, facts), log, ct, CoachPrompts.AskSystem);
         });
 
         // "Why?" on a pick suggestion: the abilities or items behind the matchup numbers. Cached per hero and enemies.
         app.MapPost("/coach/why/pick", async (WhyPickRequest request, GamePlanBuilder builder, DotaDataRepository data,
-            ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
             if (builder.Matchups(request.Hero, request.Enemies) is not { } m)
@@ -187,12 +156,12 @@ public static class CoachEndpoints
             if (m.Enemies.Count == 0)
                 return Results.BadRequest(new { message = "Add at least one enemy hero first." });
 
-            return await AskAsync(coach, CoachPrompts.ForWhyPick(m.Hero, m.Pick, m.Enemies), log, ct, CoachPrompts.WhySystem);
+            return await AskAsync(cache, coach, CoachPrompts.ForWhyPick(m.Hero, m.Pick, m.Enemies), log, ct, CoachPrompts.WhySystem);
         });
 
         // "Why?" on an item suggestion, for your hero (from Dota, or given) and the saved enemies.
         app.MapPost("/coach/why/item", async (WhyItemRequest request, ItemSuggester suggester, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
             var hero = request.Hero ?? game.Current?.Hero?.Name;
@@ -217,13 +186,13 @@ public static class CoachEndpoints
             if (item is null)
                 return Results.NotFound(new { message = $"Unknown item '{request.Item}'" });
 
-            return await AskAsync(coach, CoachPrompts.ForWhyItem(suggestions.Hero, item, suggestions.EnemyThreats), log, ct, CoachPrompts.WhySystem);
+            return await AskAsync(cache, coach, CoachPrompts.ForWhyItem(suggestions.Hero, item, suggestions.EnemyThreats), log, ct, CoachPrompts.WhySystem);
         });
 
         // Your match reviews, newest first, and the matches still waiting for OpenDota.
         // The coach's read of your hero pool: strengths by role, heroes to play more or less, and a gap to fill.
         // Uses the stronger model; cached until the pool changes (it refreshes once a day).
-        app.MapPost("/coach/profile", async (HeroPool pool, DotaDataRepository data, ICoachLlm coach,
+        app.MapPost("/coach/profile", async (HeroPool pool, DotaDataRepository data, ICoachLlm coach, CoachAnswerCache cache,
             ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
@@ -231,7 +200,7 @@ public static class CoachEndpoints
                 return Results.NotFound(new { message = "No hero pool yet. Open the Profile tab and refresh it first." });
 
             // The pool's own update time, not now: "last played 3 days ago" must not change the prompt every day it's asked.
-            return await AskAsync(coach, HeroPoolPrompts.ForProfile(profile, profile.UpdatedAt), log, ct,
+            return await AskAsync(cache, coach, HeroPoolPrompts.ForProfile(profile, profile.UpdatedAt), log, ct,
                 HeroPoolPrompts.System, coach.Smart);
         });
 
@@ -243,7 +212,7 @@ public static class CoachEndpoints
 
         // Review a match now. Without a body: the last match Dota reported, with your Steam id and hero from Dota.
         app.MapPost("/coach/review", async (ReviewRequest? request, MatchReviewer reviewer, OpenDotaClient openDota,
-            DotaDataRepository data, GameStateStore game, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            DotaDataRepository data, GameStateStore game, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
 
@@ -270,7 +239,7 @@ public static class CoachEndpoints
                     _ = openDota.RequestParseAsync(matchId, CancellationToken.None).ContinueWith(_ => { }, TaskScheduler.Default);
                 return Results.Ok(result.Review);
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 log.LogWarning("Review of match {MatchId} failed: {Error}", matchId, ex.Message);
                 return Results.Problem($"Review failed: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
@@ -280,7 +249,7 @@ public static class CoachEndpoints
         // Pre-game plan for your hero against this draft, from the stronger model.
         // Missing fields come from Dota 2 (your hero) and the saved draft (teammates, enemies).
         app.MapPost("/coach/plan", async (GamePlanRequest? request, GamePlanBuilder builder, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            GameStateStore game, CurrentDraft draft, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (Unavailable(data, coach) is { } problem) return problem;
 
@@ -298,7 +267,7 @@ public static class CoachEndpoints
             if (facts.Enemies.Count == 0)
                 return Results.BadRequest(new { message = "Add at least one enemy hero first." });
 
-            var result = await AskAsync(coach, CoachPrompts.ForPlan(facts), log, ct, CoachPrompts.PlanSystem, coach.Smart);
+            var result = await AskAsync(cache, coach, CoachPrompts.ForPlan(facts), log, ct, CoachPrompts.PlanSystem, coach.Smart);
             // Errors (model not running, etc.) are passed through unchanged.
             if (result is not Ok<CoachAnswer> { Value: { } answer })
                 return result;
@@ -335,13 +304,13 @@ public static class CoachEndpoints
     /// The cached or running answer for this prompt, starting it when there is none. Unlike AskAsync it never waits,
     /// for callers that poll. A failed answer is dropped from the cache once it has been seen, so the next poll retries.
     /// </summary>
-    private static Task<string> Cached(ICoachLlm coach, string system, string prompt, LlmCall call)
+    private static Task<string> Cached(CoachAnswerCache cache, ICoachLlm coach, string system, string prompt, LlmCall call)
     {
         var key = call.Model + "\n" + system + "\n" + prompt;
-        if (Cache.Count >= MaxCacheEntries) Cache.Clear();
-        var task = Cache.GetOrAdd(key, _ => coach.AskAsync(system, prompt, CancellationToken.None, call));
+        if (cache.Answers.Count >= CoachAnswerCache.MaxEntries) cache.Answers.Clear();
+        var task = cache.Answers.GetOrAdd(key, _ => coach.AskAsync(system, prompt, CancellationToken.None, call));
         if (task.IsFaulted || task.IsCanceled)
-            Cache.TryRemove(new KeyValuePair<string, Task<string>>(key, task));
+            cache.Answers.TryRemove(new KeyValuePair<string, Task<string>>(key, task));
         return task;
     }
 
@@ -360,7 +329,7 @@ public static class CoachEndpoints
     /// Asks the coach, or answers from the cache. <paramref name="system"/> defaults to the short-tip prompt and
     /// <paramref name="call"/> to the quick model. Model errors become a 502 with the reason, for the page to show.
     /// </summary>
-    private static async Task<IResult> AskAsync(ICoachLlm coach, string prompt, ILogger log, CancellationToken ct,
+    private static async Task<IResult> AskAsync(CoachAnswerCache cache, ICoachLlm coach, string prompt, ILogger log, CancellationToken ct,
         string? system = null, LlmCall? call = null)
     {
         call ??= coach.Fast;
@@ -369,21 +338,22 @@ public static class CoachEndpoints
         // Same model, instructions and facts = same answer.
         var key = call.Model + "\n" + system + "\n" + prompt;
 
-        if (Cache.TryGetValue(key, out var existing) && existing.IsCompletedSuccessfully)
+        if (cache.Answers.TryGetValue(key, out var existing) && existing.IsCompletedSuccessfully)
             return TypedResults.Ok(new CoachAnswer(existing.Result, call.Model, Cached: true));
 
         // Keeps memory bounded. Clearing everything is fine: answers are cheap to get again.
-        if (Cache.Count >= MaxCacheEntries) Cache.Clear();
+        if (cache.Answers.Count >= CoachAnswerCache.MaxEntries) cache.Answers.Clear();
         // Not tied to this request's cancellation: another caller may be waiting on the same answer.
-        var task = Cache.GetOrAdd(key, _ => coach.AskAsync(system, prompt, CancellationToken.None, call));
+        var task = cache.Answers.GetOrAdd(key, _ => coach.AskAsync(system, prompt, CancellationToken.None, call));
 
         try
         {
             var text = await task.WaitAsync(ct);
             return TypedResults.Ok(new CoachAnswer(text, call.Model, Cached: false));
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            // Not only network errors: an odd answer (bad JSON, refusal) must show a readable message, not a bare 500.
             log.LogWarning("{Provider} request failed: {Error}", coach.Provider, ex.Message);
             return Results.Problem($"{coach.Provider} request failed: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
         }
@@ -391,7 +361,19 @@ public static class CoachEndpoints
         {
             // Failed answers are not kept, so the next click tries again.
             if (task.IsFaulted || task.IsCanceled)
-                Cache.TryRemove(new KeyValuePair<string, Task<string>>(key, task));
+                cache.Answers.TryRemove(new KeyValuePair<string, Task<string>>(key, task));
         }
     }
+}
+
+/// <summary>
+/// The coach's answers, keyed by model + instructions + facts: the same question in the same situation is answered at
+/// once and for free. Holds the running request too, so the overlay polling every 2 seconds never starts a second one.
+/// A singleton service (it used to be a static field, which leaked answers between test runs and couldn't be cleared).
+/// </summary>
+public sealed class CoachAnswerCache
+{
+    public const int MaxEntries = 200;
+
+    public System.Collections.Concurrent.ConcurrentDictionary<string, Task<string>> Answers { get; } = new();
 }

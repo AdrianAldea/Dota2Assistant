@@ -121,7 +121,7 @@ public sealed class MatchFactsBuilder(DotaDataRepository data)
 
         // Private match data hides the account id; the hero is unique in a match, so it finds the player too.
         if (string.IsNullOrWhiteSpace(target.Hero)) return null;
-        var hero = int.TryParse(target.Hero, out var id) ? data.GetHero(id) : data.FindHero(target.Hero);
+        var hero = data.Resolve(target.Hero);
         return hero is null ? null : match.Players.FirstOrDefault(p => p.HeroId == hero.Id);
     }
 

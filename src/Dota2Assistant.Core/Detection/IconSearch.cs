@@ -31,12 +31,17 @@ public sealed class IconSearch
 
     public int Count => _templates.Count;
 
-    /// <summary>Adds a template and returns its index.</summary>
+    /// <summary>
+    /// Adds a template and returns its index, or -1 when the picture is flat (one colour, no detail): such an icon
+    /// can't be told apart from anything, and adding it would break every later search.
+    /// </summary>
     public int Add(PixelImage icon)
     {
         var sums = new Integral(icon);
-        _templates.Add((sums.Pattern(0, 0, icon.Width, icon.Height, CoarseW, CoarseH),
-                        sums.Pattern(0, 0, icon.Width, icon.Height, FineW, FineH)));
+        if (sums.Pattern(0, 0, icon.Width, icon.Height, CoarseW, CoarseH) is not { } coarse
+            || sums.Pattern(0, 0, icon.Width, icon.Height, FineW, FineH) is not { } fine)
+            return -1;
+        _templates.Add((coarse, fine));
         return _templates.Count - 1;
     }
 

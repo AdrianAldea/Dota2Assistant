@@ -138,3 +138,10 @@ public sealed record OdHeroAbilities
 {
     public List<string> Abilities { get; init; } = [];
 }
+
+/// <summary>/constants/abilities: keyed by ability name (legion_commander_duel). Only the text we show the coach.</summary>
+public sealed record OdAbility
+{
+    public string? Dname { get; init; }
+    public string? Desc { get; init; }
+}

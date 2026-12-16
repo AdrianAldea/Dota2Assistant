@@ -268,10 +268,23 @@ During the match the coach watches the game and gives a **short tip at key momen
 | Roshan was killed | A minute before the earliest respawn: *"Roshan can be up between 28:00 and 31:00, get vision on the pit."* (Roshan respawns 8 to 11 minutes after it dies.) |
 | An enemy goes invisible and you carry no detection (after 8:00) | *"Riki is invisible: carry Dust."* |
 | After 30:00, your gold is below the buyback cost | *"Keep 2,100 gold for buyback."* |
-| You reach level 6, 12 or 18, or finish a big item (2,500 gold or more) | *"Level 6: look for a fight with your ultimate."* |
+| You reach level 6, 12 or 18, or finish a big item (2,500 gold or more) | *"Level 6: Duel is ready. Look for a fight with your team."* |
 | You can afford the top item suggestion | *"You can buy Black King Bar now."* |
 
 The rules decide *when* to speak and collect the facts; the AI only writes the sentence. If the AI isn't available (Ollama not running), you still get a plain version of the tip.
+
+Tips don't repeat themselves:
+
+- **Each kind of tip has its own cooldown** (in game time): death tips 5 minutes, detection 10, buyback 5, "you can buy it" 3, enemy items 2.
+- **The same advice isn't given twice in 10 minutes**, whichever tip it comes from. Dust, Sentries and Gem count as one piece of advice ("get detection"), so a death tip right after a detection tip names a different counter item.
+- **A new death tip needs 3 new deaths** since the last one.
+- **Power spikes that had to wait** (another tip came a moment before) are still given up to 2½ minutes later instead of being lost.
+- The AI sees the last 3 tips and is told not to repeat them.
+
+Tips fit the moment:
+
+- **Your ultimate as Dota describes it.** The level 6/12/18 tip gets your ultimate's real tooltip text (from OpenDota's ability data), so the AI doesn't describe it from memory. The game plan gets all your abilities and each enemy's ultimate the same way.
+- **The game phase.** Every tip knows if it's the laning stage (0–10 min), mid game or late game. After the laning stage, a tip from the AI that talks about last hits or denies is replaced by the plain rule text.
 
 What it **can't** know: as a player, Dota sends only your own data. The coach doesn't see enemy items, who killed you, or where the enemies are, so it never claims to. Turn tips off with `Coach:LiveTips` = `false`.
 
@@ -479,7 +492,7 @@ score = Σ over enemies (win rate vs enemy − the hero's usual win rate)   ← 
 
 The comfort weight is 1 for heroes you typed in, and for heroes from your [hero pool](#your-hero-pool) it depends on how much and how well you play them.
 
-Subtracting the hero's usual win rate separates "good against these enemies" from "strong in general". Matchups with few games are pulled toward the hero's average (`PriorGames`), so 8 wins out of 10 games doesn't beat 260 out of 400. The matchup data comes from OpenDota's high-level matches, usually a few hundred games per pair.
+Subtracting the hero's usual win rate separates "good against these enemies" from "strong in general". Matchups with few games are pulled toward the hero's average (`PriorGames`), so 8 wins out of 10 games doesn't beat 260 out of 400. The matchup data comes from OpenDota's **pro and league matches of the last 12 months**, usually a few hundred games per pair. Pro drafts differ from pubs, and the year spans several patches, so treat it as a strong hint rather than the truth for your games.
 
 ### Item suggestions
 
@@ -538,7 +551,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 - Open `src/Dota2Assistant.Api/Dota2Assistant.Api.http` in Visual Studio or Rider and send the requests. They simulate Dota 2 using the payloads in `samples/`, so you can see the Items tab and the overlay without starting a match. After 2 minutes without a new one, the pages treat Dota as closed, so send it again.
 - `/items/suggest` takes query parameters, so you can try any situation:
   `http://localhost:5050/items/suggest?hero=axe&gold=2600&time=720&owned=item_blink&enemies=Riki,Lion`
-- Run the unit tests with `dotnet test`.
+- Run all the tests with `dotnet test`: about 280 of them, in two projects. `tests/Dota2Assistant.Core.Tests` checks the rules (picks, items, tips, reviews, screen reading). `tests/Dota2Assistant.Api.Tests` starts the assistant in memory with a fake coach and fake hero data, calls the endpoints like the pages do, and runs the background services with a fake clock. GitHub runs them on every pull request (`.github/workflows/tests.yml`).
 
 ---
 
@@ -575,7 +588,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 - How well a hero pairs with your teammates isn't scored yet.
 - Live tips can't use who killed you or enemy positions: Dota doesn't send those to players. Enemy items are known only when the overlay has seen them on screen.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.
-- Matchup data is based on a few hundred high-level games per pair: a good signal, not a guarantee.
+- Matchup data comes from a few hundred pro and league games per pair over the last 12 months, and the popular item builds from the hero's last 100 pro games. That's a good signal, but pubs play differently and patches change things.
 
 ---
 
@@ -589,7 +602,9 @@ src/Dota2Assistant.Api                 The assistant: Minimal API (http://localh
 src/Dota2Assistant.Core                Game state models, OpenDota data and cache, pick and item suggesters,
                                        AI coach (Ollama or Claude), enemy detection
 src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForms + WebView2, tray icon, hotkeys)
-tests/Dota2Assistant.Core.Tests        xUnit tests
+tests/Dota2Assistant.Core.Tests        xUnit tests for the rules
+tests/Dota2Assistant.Api.Tests         xUnit tests for the endpoints and background services (in memory)
+.github/workflows/tests.yml            Runs every test on each pull request
 ```
 
 Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile, (16) enemy items from the screen.

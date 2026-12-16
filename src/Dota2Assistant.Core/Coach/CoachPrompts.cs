@@ -112,12 +112,28 @@ public static class CoachPrompts
     public const string LiveSystem = """
         You are a Dota 2 coach giving a live tip during a match. The player reads it in one glance while playing.
         Use only the facts provided plus general knowledge of heroes and items. Never invent numbers, timings or what enemies have.
+        Fit the tip to the game phase given: after the laning stage, never advise last hitting, denying or laning.
+        Don't repeat advice from the tips already given; say something new about this moment.
         Answer with exactly one sentence of at most 20 words, plain text, no quotes, no lists. Start with the action.
         """;
 
-    /// <summary>The facts of one tip moment, one per line.</summary>
-    public static string ForLiveTip(TipTrigger trigger) =>
-        string.Join("\n", trigger.Facts) + "\n\nGive me one short tip for this moment.";
+    /// <summary>The facts of one tip moment, one per line, with the game phase and the tips already given.</summary>
+    /// <param name="clock">Game clock in seconds.</param>
+    /// <param name="recentTips">Tips given this match, newest last. The last 3 are listed so the model doesn't repeat them.</param>
+    public static string ForLiveTip(TipTrigger trigger, int clock = 0, IEnumerable<LiveTip>? recentTips = null)
+    {
+        var sb = new StringBuilder();
+        foreach (var fact in trigger.Facts) sb.AppendLine(fact);
+        sb.AppendLine($"Game clock {LiveTipRules.Clock(clock)}: {LiveTipRules.Phase(clock)}.");
+        if (clock >= LiveTipRules.LaningEnds)
+            sb.AppendLine("The laning stage is over: no advice about last hits, denies or the lane.");
+        var tips = (recentTips ?? []).TakeLast(3).Select(t => $"{LiveTipRules.Clock(t.ClockTime)} {t.Text}").ToList();
+        if (tips.Count > 0)
+            sb.AppendLine("Tips already given, don't repeat them: " + string.Join(" | ", tips));
+        sb.AppendLine();
+        sb.Append("Give me one short tip for this moment.");
+        return sb.ToString();
+    }
 
     /// <summary>Section labels of the pre-game plan, in order. The pages show each on its own line.</summary>
     public static readonly string[] PlanSections = ["Lane", "Power spikes", "When to fight", "Focus", "Watch out"];
@@ -128,6 +144,7 @@ public static class CoachPrompts
         Use your general knowledge of hero abilities, items and common strategy to explain what to do.
         Never invent statistics, win rates or patch details. Only quote numbers that are in the facts.
         If you are unsure whether something is still true in the current patch, leave it out.
+        When abilities are described in the facts, describe them only as written there.
         Write exactly {PlanSections.Length} lines, in this order, each starting with its label and a colon:
         Lane: who you will likely face and how to play the matchup.
         Power spikes: which levels or items make you strong, yours and the enemy's.
@@ -142,6 +159,11 @@ public static class CoachPrompts
     {
         var sb = new StringBuilder();
         sb.AppendLine($"My hero: {Describe(f.Me)}");
+        if (f.MyAbilities is { Count: > 0 })
+        {
+            sb.AppendLine("My abilities, as Dota describes them:");
+            foreach (var a in f.MyAbilities) sb.AppendLine($"- {a}");
+        }
         sb.AppendLine(f.Allies.Count == 0 ? "My teammates: not known yet" : "My teammates:");
         foreach (var a in f.Allies) sb.AppendLine($"- {Describe(a)}");
         sb.AppendLine();
@@ -150,6 +172,7 @@ public static class CoachPrompts
         {
             sb.Append($"- {Describe(e.Hero)}");
             if (e.Threats.Count > 0) sb.Append($"; brings: {string.Join(", ", e.Threats)}");
+            if (e.Ultimate is not null) sb.Append($"; ultimate: {e.Ultimate}");
             sb.Append(e.Games > 0 ? $"; my advantage {Pct(e.Advantage)} over {e.Games} games" : "; no matchup data");
             sb.AppendLine();
         }

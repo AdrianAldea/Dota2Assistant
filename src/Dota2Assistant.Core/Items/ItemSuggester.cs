@@ -62,7 +62,7 @@ public sealed class ItemSuggester(DotaDataRepository data)
 
     public ItemSuggestions? Suggest(ItemRequest request)
     {
-        var hero = int.TryParse(request.Hero, out var id) ? data.GetHero(id) : data.FindHero(request.Hero);
+        var hero = data.Resolve(request.Hero);
         if (hero is null)
             return null;
 
@@ -82,14 +82,14 @@ public sealed class ItemSuggester(DotaDataRepository data)
 
         // 2. Answers to what the enemies do.
         var enemies = request.Enemies
-            .Select(e => int.TryParse(e, out var eid) ? data.GetHero(eid) : data.FindHero(e))
+            .Select(e => data.Resolve(e))
             .OfType<Hero>()
             .DistinctBy(e => e.Id)
             .ToList();
 
         // Seen enemy items, as (enemy, item name, threat). An item of an enemy not in the draft still counts.
         var itemThreats = request.EnemyItems
-            .Select(i => (Hero: int.TryParse(i.Enemy, out var hid) ? data.GetHero(hid) : data.FindHero(i.Enemy), Item: data.FindItem(i.ItemKey)))
+            .Select(i => (Hero: data.Resolve(i.Enemy), Item: data.FindItem(i.ItemKey)))
             .Where(x => x.Hero is not null && x.Item is not null)
             .SelectMany(x => EnemyItemThreats.For(x.Item!.Key).Select(t => (Hero: x.Hero!, Item: x.Item!.DisplayName, Threat: t)))
             .ToList();

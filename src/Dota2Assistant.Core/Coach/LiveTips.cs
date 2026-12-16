@@ -23,7 +23,12 @@ public enum TipKind
 /// <param name="Facts">What our code knows about the moment. The model turns these into one sentence.</param>
 /// <param name="Fallback">Plain tip used when no model is available or it fails, so tips work without AI too.</param>
 /// <param name="Priority">Higher wins when several moments come at once. 3 = urgent, 1 = nice to know.</param>
-public sealed record TipTrigger(TipKind Kind, string Key, IReadOnlyList<string> Facts, string Fallback, int Priority);
+/// <param name="Advises">
+/// Item keys (dust, black_king_bar) this tip tells you to buy. Advice given in the last
+/// <see cref="LiveTipRules.AdviceMemorySeconds"/> is not repeated by another tip.
+/// </param>
+public sealed record TipTrigger(TipKind Kind, string Key, IReadOnlyList<string> Facts, string Fallback, int Priority,
+    IReadOnlyList<string>? Advises = null);
 
 /// <summary>A tip shown to the player.</summary>
 /// <param name="ClockTime">In-game clock in seconds when it was given.</param>
@@ -36,12 +41,17 @@ public sealed record LiveTip(DateTimeOffset At, int ClockTime, TipKind Kind, str
 /// <param name="Items">Item suggestions for right now, best first.</param>
 /// <param name="ItemCost">Cost of an item by GSI name (item_blink), or null if unknown.</param>
 /// <param name="EnemyItems">Enemy items the overlay saw on screen this match, or null when it saw none.</param>
+/// <param name="Ultimate">
+/// Your ultimate with Dota's own description ("Duel: Legion Commander and the target enemy hero are forced to attack
+/// each other..."), so the coach doesn't describe it from memory. Null when unknown.
+/// </param>
 public sealed record LiveContext(
     string Hero,
     IReadOnlyList<EnemyThreatInfo> Enemies,
     IReadOnlyList<ItemSuggestion> Items,
     Func<string, int?> ItemCost,
-    IReadOnlyList<EnemyItemNews>? EnemyItems = null);
+    IReadOnlyList<EnemyItemNews>? EnemyItems = null,
+    string? Ultimate = null);
 
 /// <summary>An enemy item seen on screen, with the items that answer it.</summary>
 /// <param name="Answers">Display names of items that counter it (from <see cref="ItemRules"/>), best first.</param>
@@ -56,7 +66,7 @@ public sealed record EnemyItemNews(string Enemy, string Item, int Cost, int Firs
 /// Roshan kills from GSI events, and those enemy items.
 /// Not thread-safe: one instance per game, used by one background loop.
 /// </summary>
-public sealed class LiveTipRules
+public sealed partial class LiveTipRules
 {
     // Deaths: this many deaths within the window means something is going wrong.
     public const int DeathsForTip = 3;
@@ -78,10 +88,45 @@ public sealed class LiveTipRules
     public const int PowerSpikeItemCost = 2500;
     public const int AffordItemMinCost = 1000;
 
+    // The same advice (buy Dust, buy BKB...) isn't repeated by any tip for this long.
+    public const int AdviceMemorySeconds = 10 * 60;
+
+    // A power spike that had to wait for another tip can still come this long after it happened:
+    // a bit more than the usual 2 minutes between tips, so it isn't lost behind one other tip.
+    public const int PendingSeconds = 150;
+
+    // The laning stage ends here: after it, advice about last hits, denies and the lane no longer fits.
+    public const int LaningEnds = 10 * 60;
+    public const int LateGameFrom = 25 * 60;
+
+    /// <summary>
+    /// The least time, in game seconds, between two tips of the same kind, whatever they're about. In a real match
+    /// 8 of 14 tips said "get detection vs Clinkz" in different words; this and the advice memory stop that.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<TipKind, int> KindCooldownSeconds = new Dictionary<TipKind, int>
+    {
+        [TipKind.RepeatedDeaths] = 5 * 60,
+        [TipKind.Detection] = 10 * 60,
+        [TipKind.Buyback] = 5 * 60,
+        [TipKind.AffordItem] = 3 * 60,
+        [TipKind.EnemyItem] = 2 * 60,
+        [TipKind.PowerSpike] = 0,
+        [TipKind.Roshan] = 0,
+    };
+
     private static readonly int[] UltimateLevels = [6, 12, 18];
     private static readonly HashSet<string> DetectionItems = ["item_dust", "item_ward_sentry", "item_ward_dispenser", "item_gem"];
 
     private readonly HashSet<string> _fired = [];
+    // Item key → game clock when a tip last advised it.
+    private readonly Dictionary<string, int> _advised = [];
+    // Tip kind → game clock when one was last given.
+    private readonly Dictionary<TipKind, int> _kindGivenAt = [];
+    // Power spikes waiting for their turn: key → (moment, last clock it may still be given).
+    private readonly Dictionary<string, (TipTrigger Trigger, int Until)> _pending = [];
+    private int _clock;
+    // When the last death tip was given: the next one needs DeathsForTip new deaths after it.
+    private int _lastDeathTip = int.MinValue;
     private readonly List<int> _deathTimes = [];
     private readonly HashSet<int> _roshanKills = [];
     private string? _matchId;
@@ -101,30 +146,91 @@ public sealed class LiveTipRules
     {
         var clock = state.Map?.ClockTime ?? 0;
         ResetOnNewMatch(state.Map?.Matchid);
+        _clock = clock;
 
         var triggers = new List<TipTrigger>();
         Deaths(state, context, clock, triggers);
         Roshan(state, clock, triggers);
         Detection(state, context, clock, triggers);
         Buyback(state, clock, triggers);
-        PowerSpikes(state, context, triggers);
+        PowerSpikes(state, context, clock);
         Afford(state, context, triggers);
         EnemyItems(context, clock, triggers);
 
+        // Power spikes that are still fresh but waited for another tip.
+        foreach (var (key, (trigger, until)) in _pending.ToList())
+        {
+            if (clock > until || _fired.Contains(key)) _pending.Remove(key);
+            else if (triggers.All(t => t.Key != key)) triggers.Add(trigger);
+        }
+
         return triggers
             .Where(t => !_fired.Contains(t.Key))
+            .Where(t => !OnCooldown(t.Kind, clock))
+            .Where(t => !AdvisedRecently(t.Advises, clock))
             .OrderByDescending(t => t.Priority)
             .ToList();
     }
 
-    /// <summary>Marks a moment as used, so it is not suggested again this match.</summary>
-    public void MarkGiven(TipTrigger trigger) => _fired.Add(trigger.Key);
+    /// <summary>
+    /// Marks a moment as used, so it is not suggested again this match, starts its kind's cooldown and remembers
+    /// what it advised, so other tips don't repeat it.
+    /// </summary>
+    public void MarkGiven(TipTrigger trigger)
+    {
+        _fired.Add(trigger.Key);
+        _pending.Remove(trigger.Key);
+        _kindGivenAt[trigger.Kind] = _clock;
+        foreach (var item in trigger.Advises ?? [])
+        {
+            // Dust, Sentries and Gem are one piece of advice ("get detection"): advising one counts for all of them.
+            var key = ItemKey(item);
+            foreach (var same in DetectionKeys.Contains(key) ? DetectionKeys : [key])
+                _advised[same] = _clock;
+        }
+        if (trigger.Kind == TipKind.RepeatedDeaths) _lastDeathTip = _clock;
+    }
+
+    private static readonly HashSet<string> DetectionKeys = ["dust", "ward_sentry", "ward_dispenser", "gem"];
+
+    /// <summary>True when another tip of this kind was given less than its cooldown ago.</summary>
+    private bool OnCooldown(TipKind kind, int clock) =>
+        _kindGivenAt.TryGetValue(kind, out var at) && clock - at < KindCooldownSeconds.GetValueOrDefault(kind);
+
+    /// <summary>True when a tip in the last <see cref="AdviceMemorySeconds"/> already advised one of these items.</summary>
+    private bool AdvisedRecently(IEnumerable<string>? items, int clock) =>
+        (items ?? []).Any(i => _advised.TryGetValue(ItemKey(i), out var at) && clock - at < AdviceMemorySeconds);
+
+    private static string ItemKey(string name) => name.StartsWith("item_", StringComparison.Ordinal) ? name[5..] : name;
+
+    /// <summary>"laning stage", "mid game" or "late game", for the coach to fit its advice to.</summary>
+    public static string Phase(int clock) => clock switch
+    {
+        < LaningEnds => "laning stage",
+        < LateGameFrom => "mid game",
+        _ => "late game",
+    };
+
+    /// <summary>
+    /// False for a tip about last hits, denies or laning after the laning stage. The model sometimes falls back to
+    /// that generic advice (a buyback tip at 35:00 said "last hit and deny"), so such a tip is replaced by the rule's text.
+    /// </summary>
+    public static bool FitsPhase(string tip, int clock) =>
+        clock < LaningEnds || !LaningWords().IsMatch(tip);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"last[- ]?hit|\bden(y|ies|ying)\b|\blaning\b|\bcreep score\b|\bcs\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex LaningWords();
 
     private void ResetOnNewMatch(string? matchId)
     {
         if (string.IsNullOrEmpty(matchId) || matchId == "0" || matchId == _matchId) return;
         _matchId = matchId;
         _fired.Clear();
+        _advised.Clear();
+        _kindGivenAt.Clear();
+        _pending.Clear();
+        _lastDeathTip = int.MinValue;
         _deathTimes.Clear();
         _roshanKills.Clear();
         _lastDeaths = null;
@@ -143,7 +249,8 @@ public sealed class LiveTipRules
             for (var i = last; i < deaths; i++) _deathTimes.Add(clock);
         _lastDeaths = deaths;
 
-        var recent = _deathTimes.Count(t => clock - t <= DeathWindowSeconds);
+        // Only deaths since the last death tip count, so the next one is about new deaths, not the same ones again.
+        var recent = _deathTimes.Count(t => clock - t <= DeathWindowSeconds && t > _lastDeathTip);
         if (recent < DeathsForTip) return;
 
         var minutes = Math.Max(1, (clock - _deathTimes[^recent]) / 60 + 1);
@@ -151,7 +258,11 @@ public sealed class LiveTipRules
             .Where(e => e.Threats.Any(t => t is "disables" or "magic damage" or "physical burst" or "invisible" or "silences"))
             .Select(e => $"{e.Enemy} ({string.Join(", ", e.Threats)})")
             .ToList();
-        var counters = context.Items.Where(i => i.Reasons.Any(r => r.StartsWith("vs ", StringComparison.Ordinal))).Take(3).ToList();
+        // Counter items not advised a moment ago: the same advice again reads as spam.
+        var counters = context.Items
+            .Where(i => i.Reasons.Any(r => r.StartsWith("vs ", StringComparison.Ordinal)))
+            .Where(i => !AdvisedRecently([i.Key], clock))
+            .Take(3).ToList();
 
         var facts = new List<string> { $"I am playing {context.Hero} and died {recent} times in the last {minutes} minutes (total deaths: {deaths})." };
         if (dangerous.Count > 0) facts.Add("Enemy heroes that can kill me quickly: " + string.Join("; ", dangerous) + ".");
@@ -162,7 +273,8 @@ public sealed class LiveTipRules
             ? $"{recent} deaths in {minutes} min. Play safer and get {counters[0].Name}."
             : $"{recent} deaths in {minutes} min. Play safer: stay near your team and keep vision.";
         // Keyed by total deaths, so a 4th death in the window can give a new tip later.
-        triggers.Add(new TipTrigger(TipKind.RepeatedDeaths, $"deaths-{deaths}", facts, fallback, 3));
+        triggers.Add(new TipTrigger(TipKind.RepeatedDeaths, $"deaths-{deaths}", facts, fallback, 3,
+            counters.Count > 0 ? [counters[0].Key] : null));
     }
 
     // "Roshan can be up from 28:10": from roshan_killed events, which come only when events are on in the cfg file.
@@ -205,7 +317,7 @@ public sealed class LiveTipRules
             "I carry no Dust of Appearance, Sentry Ward or Gem. Detection is cheap and team-wide useful.",
         };
         triggers.Add(new TipTrigger(TipKind.Detection, $"detection-{clock / DetectionEvery}", facts,
-            $"{names} can go invisible and you have no detection. Carry Dust or a Sentry.", 2));
+            $"{names} can go invisible and you have no detection. Carry Dust or a Sentry.", 2, ["dust", "ward_sentry"]));
     }
 
     // "Keep 2,100 gold for buyback": late game, when your gold is below the buyback cost.
@@ -224,15 +336,32 @@ public sealed class LiveTipRules
     }
 
     // "Level 6, look for a fight" and "Black King Bar done": moments when you are suddenly stronger.
-    private void PowerSpikes(GameState state, LiveContext context, List<TipTrigger> triggers)
+    // A power spike happens on one update only; it waits in _pending until given or PendingSeconds old.
+    private void Pend(TipTrigger trigger, int clock)
+    {
+        if (!_fired.Contains(trigger.Key))
+            _pending.TryAdd(trigger.Key, (trigger, clock + PendingSeconds));
+    }
+
+    private void PowerSpikes(GameState state, LiveContext context, int clock)
     {
         var level = state.Hero?.Level;
         if (level is { } lv && _lastLevel is { } before)
             foreach (var ult in UltimateLevels.Where(u => before < u && lv >= u))
-                triggers.Add(new TipTrigger(TipKind.PowerSpike, $"level-{ult}",
-                    [$"I am playing {context.Hero} and just reached level {ult}, so my ultimate got stronger or is now available.",
-                     "Say how to use this power spike, in general terms for my hero."],
-                    $"Level {ult}: your ultimate is stronger. Look for a fight with your team.", 1));
+            {
+                var ultName = context.Ultimate?.Split(':')[0].Trim();
+                var facts = new List<string> { $"I am playing {context.Hero} and just reached level {ult}, so my ultimate {(ult == 6 ? "is now available" : "got stronger")}." };
+                if (context.Ultimate is not null)
+                {
+                    facts.Add($"My ultimate, as Dota describes it: {context.Ultimate}");
+                    facts.Add("Describe what the ultimate does only as written above.");
+                }
+                facts.Add("Say how to use this power spike.");
+                var fallback = ultName is { Length: > 0 }
+                    ? $"Level {ult}: {ultName} {(ult == 6 ? "is ready" : "is stronger")}. Look for a fight with your team."
+                    : $"Level {ult}: your ultimate is stronger. Look for a fight with your team.";
+                Pend(new TipTrigger(TipKind.PowerSpike, $"level-{ult}", facts, fallback, 1), clock);
+            }
         if (level is not null) _lastLevel = level;
 
         var items = OwnedItems(state).ToHashSet();
@@ -241,10 +370,10 @@ public sealed class LiveTipRules
                 if (context.ItemCost(item) is { } cost && cost >= PowerSpikeItemCost)
                 {
                     var name = context.Items.FirstOrDefault(i => "item_" + i.Key == item)?.Name ?? Pretty(item);
-                    triggers.Add(new TipTrigger(TipKind.PowerSpike, $"item-{item}",
+                    Pend(new TipTrigger(TipKind.PowerSpike, $"item-{item}",
                         [$"I am playing {context.Hero} and just finished {name} ({cost} gold).",
                          "Say how this item changes what I should do now, in general terms."],
-                        $"{name} done: this is a power spike. Use it to take fights or objectives.", 1));
+                        $"{name} done: this is a power spike. Use it to take fights or objectives.", 1), clock);
                 }
         _lastItems = items;
     }
@@ -262,7 +391,7 @@ public sealed class LiveTipRules
             $"Why it is suggested: {string.Join("; ", top.Reasons)}.",
         };
         triggers.Add(new TipTrigger(TipKind.AffordItem, $"afford-{top.Key}", facts,
-            $"You can buy {top.Name} now.", 1));
+            $"You can buy {top.Name} now.", 1, [top.Key]));
     }
 
     // Enemy items worth a tip: big items (2,500 gold or more) and items that change what you should buy.

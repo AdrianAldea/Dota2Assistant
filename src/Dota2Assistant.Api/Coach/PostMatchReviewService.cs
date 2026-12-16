@@ -10,6 +10,9 @@ public sealed record PendingReview(ReviewTarget Target, DateTimeOffset EndedAt)
 {
     public DateTimeOffset NextTry { get; set; }
     public string Status { get; set; } = "Waiting for OpenDota to get the match";
+
+    /// <summary>True once OpenDota was asked to parse the replay: asking again on every retry only adds load.</summary>
+    public bool ParseRequested { get; set; }
 }
 
 /// <summary>
@@ -20,7 +23,7 @@ public sealed record PendingReview(ReviewTarget Target, DateTimeOffset EndedAt)
 /// </summary>
 public sealed class PostMatchReviewService(
     MatchReviewer reviewer,
-    ReviewStore store,
+    ICoachLlm llm,
     CoachOptions options,
     GameStateStore game,
     DotaDataRepository data,
@@ -47,13 +50,27 @@ public sealed class PostMatchReviewService(
             log.LogInformation("Automatic match reviews are off (Coach:AutoReview)");
             return;
         }
+        // E.g. Claude chosen without an API key. Asking anyway would fail after every match.
+        if (!llm.IsConfigured)
+        {
+            log.LogWarning("Automatic match reviews are off: the coach isn't set up. {Hint}", llm.SetupHint);
+            return;
+        }
 
         using var timer = new PeriodicTimer(CheckEvery, clock);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            QueueFinishedMatch();
-            foreach (var pending in _pending.Values.Where(p => p.NextTry <= clock.GetUtcNow()).ToList())
-                await TryAsync(pending, stoppingToken);
+            try
+            {
+                QueueFinishedMatch();
+                foreach (var pending in _pending.Values.Where(p => p.NextTry <= clock.GetUtcNow()).ToList())
+                    await TryAsync(pending, stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                // An error that escapes a background service stops the whole assistant, so none may escape.
+                log.LogError(ex, "Automatic review check failed");
+            }
         }
     }
 
@@ -83,7 +100,8 @@ public sealed class PostMatchReviewService(
 
         try
         {
-            var result = await reviewer.ReviewAsync(pending.Target, acceptUnparsed: waited > WaitForParse, ct);
+            var result = await reviewer.ReviewAsync(pending.Target, acceptUnparsed: waited > WaitForParse, ct,
+                requestParse: !pending.ParseRequested);
             switch (result.Status)
             {
                 case ReviewStatus.Done:
@@ -95,6 +113,7 @@ public sealed class PostMatchReviewService(
                     log.LogWarning("Match {MatchId}: you were not found in it (private match data and unknown hero?)", id);
                     return;
                 case ReviewStatus.WaitingForParse:
+                    pending.ParseRequested = true;
                     pending.Status = "Waiting for OpenDota to parse the replay";
                     break;
                 default:
@@ -102,8 +121,9 @@ public sealed class PostMatchReviewService(
                     break;
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            // Network errors, timeouts, but also an odd OpenDota answer or a locked reviews file: retry later.
             pending.Status = "Last try failed: " + ex.Message;
             log.LogWarning("Review of match {MatchId} failed, will retry: {Error}", id, ex.Message);
         }

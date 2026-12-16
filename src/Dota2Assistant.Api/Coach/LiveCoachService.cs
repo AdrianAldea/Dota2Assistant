@@ -42,7 +42,7 @@ public sealed class LiveCoachService(
             {
                 await StepAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 // One bad state must not stop tips for the rest of the match.
                 log.LogWarning(ex, "Live tip check failed");
@@ -60,16 +60,8 @@ public sealed class LiveCoachService(
         if (string.IsNullOrEmpty(state.Hero?.Name)) return;
 
         // The same suggestions the Items tab shows, so tips and suggestions agree.
-        var suggestions = items.Suggest(new ItemRequest
-        {
-            Hero = state.Hero.Name,
-            Gold = state.Player?.Gold ?? 0,
-            GameTime = state.Map.ClockTime ?? 0,
-            OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
-            Enemies = draft.State.Enemies,
-            EnemyItems = enemyItems.ForSuggester(),
-            Top = 6,
-        });
+        if (LiveGame.ItemRequest(state, draft.State, enemyItems) is not { } request) return;
+        var suggestions = items.Suggest(request);
         if (suggestions is null) return;
 
         var context = new LiveContext(
@@ -77,7 +69,8 @@ public sealed class LiveCoachService(
             suggestions.EnemyThreats,
             suggestions.Items,
             name => data.FindItem(name)?.Cost,
-            EnemyItemNews());
+            EnemyItemNews(),
+            LiveGame.Ultimate(state, data));
 
         if (await coach.StepAsync(state, context, ct) is { } tip)
             log.LogInformation("Live tip at {Clock} ({Kind}): {Text}", LiveTipRules.Clock(tip.ClockTime), tip.Kind, tip.Text);

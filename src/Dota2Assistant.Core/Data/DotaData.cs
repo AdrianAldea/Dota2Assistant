@@ -18,6 +18,13 @@ public sealed record DotaData
     /// <summary>Hero id → most bought items per game stage.</summary>
     public Dictionary<int, ItemBuild> ItemBuilds { get; init; } = [];
 
+    /// <summary>
+    /// Hero name (npc_dota_hero_axe) → its abilities with Valve's own descriptions, so the coach describes abilities
+    /// correctly instead of from memory. Empty in caches saved before this was added; the refresh service then
+    /// downloads just this part (two requests), not everything again.
+    /// </summary>
+    public Dictionary<string, List<AbilityInfo>> HeroAbilities { get; init; } = [];
+
     public static readonly DotaData Empty = new();
 }
 
@@ -69,6 +76,13 @@ public sealed record Matchup(int EnemyHeroId, int Games, int Wins)
 }
 
 public sealed record ItemCount(int ItemId, int Count);
+
+/// <summary>One hero ability, as Dota describes it.</summary>
+/// <param name="Key">Internal name, as GSI sends it: legion_commander_duel.</param>
+/// <param name="Name">Display name: Duel.</param>
+/// <param name="Description">Dota's own tooltip text, shortened.</param>
+/// <param name="IsUltimate">True for the hero's ultimate (the last ability slot).</param>
+public sealed record AbilityInfo(string Key, string Name, string Description, bool IsUltimate);
 
 public sealed record ItemBuild
 {

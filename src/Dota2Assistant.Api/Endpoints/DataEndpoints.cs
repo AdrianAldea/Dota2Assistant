@@ -28,7 +28,7 @@ public static class DataEndpoints
             _ = Task.Run(async () =>
             {
                 try { await updater.UpdateAsync(lifetime.ApplicationStopping); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!lifetime.ApplicationStopping.IsCancellationRequested)
                 {
                     log.LogError("Manual data refresh failed: {Error}", ex.Message);
                 }
@@ -98,7 +98,7 @@ public static class DataEndpoints
     }
 
     private static Hero? Resolve(string hero, DotaDataRepository repo) =>
-        int.TryParse(hero, out var id) ? repo.GetHero(id) : repo.FindHero(hero);
+        repo.Resolve(hero);
 
     private static IResult HeroNotFound(string hero) =>
         Results.NotFound(new { message = $"Unknown hero '{hero}'. Check /data/status: the data may still be downloading." });

@@ -1,3 +1,4 @@
+using Dota2Assistant.Api.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Items;
@@ -26,7 +27,7 @@ public static class ItemEndpoints
 
             var ownedItems = owned is not null
                 ? Split(owned)
-                : state?.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [];
+                : LiveGame.OwnedItems(state);
 
             var result = suggester.Suggest(new ItemRequest
             {
