@@ -19,6 +19,17 @@ public static class CoachPrompts
         Be direct and practical: what to do and why.
         """;
 
+    /// <summary>For live tips: one sentence the player can read in a second while playing.</summary>
+    public const string LiveSystem = """
+        You are a Dota 2 coach giving a live tip during a match. The player reads it in one glance while playing.
+        Use only the facts provided plus general knowledge of heroes and items. Never invent numbers, timings or what enemies have.
+        Answer with exactly one sentence of at most 20 words, plain text, no quotes, no lists. Start with the action.
+        """;
+
+    /// <summary>The facts of one tip moment, one per line.</summary>
+    public static string ForLiveTip(TipTrigger trigger) =>
+        string.Join("\n", trigger.Facts) + "\n\nGive me one short tip for this moment.";
+
     /// <summary>Section labels of the pre-game plan, in order. The pages show each on its own line.</summary>
     public static readonly string[] PlanSections = ["Lane", "Power spikes", "When to fight", "Focus", "Watch out"];
 

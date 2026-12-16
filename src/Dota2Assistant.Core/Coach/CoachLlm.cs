@@ -31,5 +31,11 @@ public sealed class CoachOptions
     /// <summary>"Ollama" (free, runs on your PC, the default) or "Claude" (needs an Anthropic API key).</summary>
     public string Provider { get; set; } = "Ollama";
 
+    /// <summary>Short tips during the match, at key moments (deaths, Roshan, power spikes...). Free with Ollama.</summary>
+    public bool LiveTips { get; set; } = true;
+
+    /// <summary>At least this long between two tips, so they never spam you. Urgent tips may come after a third of it.</summary>
+    public int TipIntervalSeconds { get; set; } = 120;
+
     public bool UseClaude => string.Equals(Provider?.Trim(), "Claude", StringComparison.OrdinalIgnoreCase);
 }

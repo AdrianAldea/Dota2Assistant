@@ -6,7 +6,7 @@ A real-time Dota 2 assistant that runs on your Windows PC. It tells you **which 
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Overlay:** a small always-on-top window over the game, with hotkeys and a tray icon.
 - **Automatic heroes:** the overlay recognizes the heroes at the top of the Dota screen, during hero selection and in the game, and fills in your enemies and allies.
-- **AI coach (free, runs on your PC):** a local AI model writes a **game plan** for your draft (lane, power spikes, when to fight, who to focus) and turns the suggestions into short tips. Claude can be used instead with an API key.
+- **AI coach (free, runs on your PC):** a local AI model writes a **game plan** for your draft (lane, power spikes, when to fight, who to focus), gives **live tips** at key moments of the match (repeated deaths, Roshan, power spikes, buyback), and turns the suggestions into short tips. Claude can be used instead with an API key.
 
 ### Is it allowed?
 
@@ -84,6 +84,8 @@ Copy-Item gsi\gamestate_integration_dota2assistant.cfg $cfg
 ```
 
 The file ends up at `...\dota 2 beta\game\dota\cfg\gamestate_integration\gamestate_integration_dota2assistant.cfg`. If Windows says access is denied, open PowerShell as administrator (right-click it → **Run as administrator**) and try again.
+
+> **Updating from an older version?** Copy the cfg file again and restart Dota 2. The new file turns on game **events**, which the live tips use to know when Roshan died.
 
 ## Step 4: Add the Dota 2 launch option
 
@@ -248,6 +250,23 @@ When the game starts, the draft page switches to the **Items** tab and the overl
 3. Items you already have, and the parts they're built from, are never suggested.
 4. Optional: click **Ask the coach what to buy** on the draft page for a short tip.
 
+### Live tips from the coach
+
+During the match the coach watches the game and gives a **short tip at key moments**. The overlay shows it above the items for 45 seconds, and the **Items** tab on the draft page lists every tip of the match. At most one tip comes every 2 minutes (urgent ones a bit sooner), so it never spams you.
+
+| When | Example |
+|---|---|
+| You died 3 times within 10 minutes | *"Stay with your team: Lion and Lina can burst you, get Black King Bar next."* |
+| Roshan was killed | A minute before the earliest respawn: *"Roshan can be up between 28:00 and 31:00, get vision on the pit."* (Roshan respawns 8 to 11 minutes after it dies.) |
+| An enemy goes invisible and you carry no detection (after 8:00) | *"Riki is invisible: carry Dust."* |
+| After 30:00, your gold is below the buyback cost | *"Keep 2,100 gold for buyback."* |
+| You reach level 6, 12 or 18, or finish a big item (2,500 gold or more) | *"Level 6: look for a fight with your ultimate."* |
+| You can afford the top item suggestion | *"You can buy Black King Bar now."* |
+
+The rules decide *when* to speak and collect the facts; the AI only writes the sentence. If the AI isn't available (Ollama not running), you still get a plain version of the tip.
+
+What it **can't** know: as a player, Dota sends only your own data. The coach doesn't see enemy items, who killed you, or where the enemies are, so it never claims to. Turn tips off with `Coach:LiveTips` = `false`.
+
 While you play:
 
 | Do this | To |
@@ -365,6 +384,8 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `Draft:StrengthWeight` | `0.5` | How much patch strength counts compared to counters. |
 | `Draft:PriorGames` | `40` | How much to distrust matchups with few games. |
 | `Coach:Provider` | `Ollama` | Which AI the coach uses: `Ollama` (free, local) or `Claude` (needs an API key). |
+| `Coach:LiveTips` | `true` | Short tips during the match at key moments. |
+| `Coach:TipIntervalSeconds` | `120` | At least this long between two tips. Urgent tips (deaths, Roshan) may come after a third of it. |
 | `Ollama:BaseUrl` | `http://localhost:11434/` | Where Ollama runs. |
 | `Ollama:Model` | `qwen3:8b` | Local model for tips. Download it with `ollama pull`. |
 | `Ollama:PlanModel` | empty | Local model for the game plan. Empty = same as `Ollama:Model`. With 16 GB or more of video memory you can try `qwen3:14b`. |
@@ -440,6 +461,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/coach/status` | Which AI the coach uses (Ollama or Claude) and whether it is set up |
 | POST | `/coach/draft` | The coach's pick advice (same body as `/draft/suggest`) |
 | GET | `/coach/items` | The coach's item advice for the live game |
+| GET | `/coach/tips` | Live tips given in this match, and the Roshan kills seen |
 | POST | `/coach/plan` | Game plan. Body `{"hero":"Monkey King","enemies":["Shadow Fiend"],"allies":[]}`; leave fields out to use your hero from Dota 2 and the saved draft |
 | GET | `/detect/status` | What automatic enemy detection last saw |
 
@@ -468,6 +490,8 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | The overlay is off screen | Right-click the tray icon → **Reset position and size**, or start it with `--reset`. |
 | The coach says **Ollama is not reachable** | Start Ollama from the Start menu (it then sits in the system tray) and try again. |
 | The coach says **the model is not downloaded yet** | Run the `ollama pull ...` command from the message. |
+| No Roshan tips | Copy the cfg file again (it now has `"events" "1"`) and restart Dota 2. http://localhost:5050/coach/tips lists the Roshan kills the assistant saw. |
+| No live tips at all | Tips come only during the match (after the horn) and at most every 2 minutes. Check `Coach:LiveTips` and the assistant's console: each tip is logged as *Live tip at 12:30*. |
 | The game plan takes very long | The first question loads the model into video memory. If it stays slow, run `ollama ps`: the **PROCESSOR** column should say `100% GPU`. |
 | The coach shows an error with Claude | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
 | The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), at least one hero must be picked, and the overlay must not cover the heroes at the top. During hero selection it also needs Dota's game data: the header of the draft page must not say **No game detected**. Check **Recognize heroes on screen** in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
@@ -481,6 +505,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 
 - As a player, GSI reports only **your own** hero, items and stats. The overlay recognizes the other heroes on screen once Dota shows them.
 - How well a hero pairs with your teammates isn't scored yet.
+- Live tips can't use enemy items, who killed you, or enemy positions: Dota doesn't send those to players.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.
 - Matchup data is based on a few hundred high-level games per pair: a good signal, not a guarantee.
 
@@ -499,7 +524,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips.
 
 ## License
 

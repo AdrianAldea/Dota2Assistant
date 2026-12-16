@@ -1,3 +1,4 @@
+using Dota2Assistant.Api.Coach;
 using Dota2Assistant.Api.Data;
 using Dota2Assistant.Api.Detection;
 using Dota2Assistant.Api.Endpoints;
@@ -61,6 +62,10 @@ builder.Services.AddSingleton<ICoachLlm>(coachOptions.UseClaude
     ? new ClaudeClient(new HttpClient { BaseAddress = new Uri(claudeOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(90) }, claudeOptions)
     : new OllamaClient(new HttpClient { BaseAddress = new Uri(ollamaOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(180) }, ollamaOptions));
 builder.Services.AddSingleton<GamePlanBuilder>();
+// Live tips during the match: rules pick the moment, the model writes one sentence.
+builder.Services.AddSingleton<LiveTipFeed>();
+builder.Services.AddSingleton<LiveCoach>();
+builder.Services.AddHostedService<LiveCoachService>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
