@@ -19,6 +19,18 @@ public static class CoachPrompts
         Be direct and practical: what to do and why.
         """;
 
+    /// <summary>For questions asked during the match with the overlay hotkey.</summary>
+    public const string AskSystem = """
+        You are a Dota 2 coach answering the player's question during a live match. They read your answer in a few seconds.
+        You get the live facts our code knows. Use them plus general knowledge of heroes, items and strategy.
+        Never invent numbers or claim to know enemy items or positions; say so if the question needs them.
+        Answer in at most 3 short sentences, plain text. Lead with the direct answer.
+        """;
+
+    /// <summary>The question and the live facts.</summary>
+    public static string ForQuestion(string question, IEnumerable<string> facts) =>
+        "Live game:\n" + string.Join("\n", facts.Select(f => "- " + f)) + "\n\nMy question: " + question.Trim();
+
     /// <summary>For the "Why?" links: the mechanics behind one suggestion.</summary>
     public const string WhySystem = """
         You are a Dota 2 coach explaining one suggestion of a draft and item assistant.

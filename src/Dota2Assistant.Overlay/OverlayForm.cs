@@ -11,8 +11,8 @@ namespace Dota2Assistant.Overlay;
 /// </summary>
 internal sealed class OverlayForm : Form
 {
-    const int HotkeyShow = 1, HotkeyClickThrough = 2;
-    const string ShowKeys = "Ctrl+Alt+O", ClickThroughKeys = "Ctrl+Alt+C";
+    const int HotkeyShow = 1, HotkeyClickThrough = 2, HotkeyAsk = 3;
+    const string ShowKeys = "Ctrl+Alt+O", ClickThroughKeys = "Ctrl+Alt+C", AskKeys = "Ctrl+Alt+A";
     static readonly Color Bg = Color.FromArgb(12, 15, 20), Bar = Color.FromArgb(24, 29, 37),
         Muted = Color.FromArgb(139, 149, 163), Accent = Color.FromArgb(232, 180, 76);
 
@@ -31,6 +31,8 @@ internal sealed class OverlayForm : Form
     readonly HeroScreenWatcher heroWatcher;
     ToolStripMenuItem showItem = null!, clickThroughItem = null!, opacityMenu = null!;
     bool webReady;
+    // While you type a question the overlay takes the keyboard; this is the window (Dota) to give it back to.
+    IntPtr askReturnTo;
 
     public OverlayForm(OverlaySettings settings)
     {
@@ -101,6 +103,7 @@ internal sealed class OverlayForm : Form
         ApplyOpacity();
         RegisterHotkey(HotkeyShow, 'O', ShowKeys);
         RegisterHotkey(HotkeyClickThrough, 'C', ClickThroughKeys);
+        RegisterHotkey(HotkeyAsk, 'A', AskKeys);
     }
 
     protected override async void OnShown(EventArgs e)
@@ -127,6 +130,8 @@ internal sealed class OverlayForm : Form
         s.AreBrowserAcceleratorKeysEnabled = false;
         // Links open in the normal browser, not inside the overlay.
         web.CoreWebView2.NewWindowRequested += (_, a) => { a.Handled = true; OpenInBrowser(a.Uri); };
+        // The page says "ask-done" when you sent or closed a question: give the keyboard back to the game.
+        web.CoreWebView2.WebMessageReceived += (_, a) => { if (a.TryGetWebMessageAsString() == "ask-done") EndAsk(); };
         webReady = true;
         await TryLoadOverlayAsync();
     }
@@ -139,6 +144,7 @@ internal sealed class OverlayForm : Form
             {
                 case HotkeyShow: SetOverlayVisible(!Visible); break;
                 case HotkeyClickThrough: SetClickThrough(!settings.ClickThrough); break;
+                case HotkeyAsk: BeginAsk(); break;
             }
             return;
         }
@@ -149,6 +155,7 @@ internal sealed class OverlayForm : Form
     {
         Win32.UnregisterHotKey(Handle, HotkeyShow);
         Win32.UnregisterHotKey(Handle, HotkeyClickThrough);
+        Win32.UnregisterHotKey(Handle, HotkeyAsk);
         tray.Visible = false;
         tray.Dispose();
         topmostTimer.Dispose();
@@ -194,6 +201,35 @@ internal sealed class OverlayForm : Form
         if (visible) { Show(); Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE); }
         else Hide();
         showItem.Checked = visible;
+    }
+
+    // ---- asking a question (Ctrl+Alt+A) ----
+
+    // The overlay normally never takes focus. To type a question it has to: it becomes a normal focusable window,
+    // takes the keyboard, and the page opens its question box. EndAsk undoes this and returns focus to the game.
+    async void BeginAsk()
+    {
+        if (!webReady) return;
+        if (!Visible) SetOverlayVisible(true);
+        askReturnTo = Win32.GetForegroundWindow();
+
+        var style = (long)Win32.GetWindowLongPtr(Handle, Win32.GWL_EXSTYLE);
+        style &= ~(long)(Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT);
+        Win32.SetWindowLongPtr(Handle, Win32.GWL_EXSTYLE, new IntPtr(style));
+        // Allowed right after our hotkey: Windows lets the app that got the last input take the foreground.
+        Win32.SetForegroundWindow(Handle);
+        Activate();
+        web.Focus();
+        await web.CoreWebView2.ExecuteScriptAsync("window.d2aAsk && window.d2aAsk.open()");
+    }
+
+    void EndAsk()
+    {
+        var style = (long)Win32.GetWindowLongPtr(Handle, Win32.GWL_EXSTYLE) | Win32.WS_EX_NOACTIVATE;
+        if (settings.ClickThrough) style |= Win32.WS_EX_TRANSPARENT;
+        Win32.SetWindowLongPtr(Handle, Win32.GWL_EXSTYLE, new IntPtr(style));
+        if (askReturnTo != IntPtr.Zero) Win32.SetForegroundWindow(askReturnTo);
+        askReturnTo = IntPtr.Zero;
     }
 
     void SetClickThrough(bool on)
@@ -242,7 +278,7 @@ internal sealed class OverlayForm : Form
     {
         barText.Text = settings.ClickThrough
             ? $"Click-through on · {ClickThroughKeys} to edit"
-            : $"Drag to move · {ShowKeys} hide · {ClickThroughKeys} click-through";
+            : $"Drag to move · {AskKeys} ask · {ShowKeys} hide · {ClickThroughKeys} click-through";
         barText.ForeColor = settings.ClickThrough ? Accent : Muted;
         tray.Text = settings.ClickThrough ? "Dota2Assistant Overlay (click-through)" : "Dota2Assistant Overlay";
     }
@@ -287,6 +323,7 @@ internal sealed class OverlayForm : Form
         [
             showItem,
             clickThroughItem,
+            new ToolStripMenuItem($"Ask the coach ({AskKeys})", null, (_, _) => BeginAsk()),
             opacityMenu,
             new ToolStripMenuItem("Recognize heroes on screen", null, (item, _) => SetReadHeroes((ToolStripMenuItem)item!)) { Checked = settings.ReadHeroesFromScreen },
             new ToolStripSeparator(),
