@@ -63,6 +63,18 @@ public sealed class GamePlanBuilder(DotaDataRepository data, PickSuggester picks
             unknown);
     }
 
+    /// <summary>Facts for one hero against these enemies (for the "Why?" links). Null when the hero is unknown.</summary>
+    public (HeroFacts Hero, PickCandidate Pick, IReadOnlyList<EnemyFacts> Enemies)? Matchups(string hero, IEnumerable<string> enemies)
+    {
+        var me = Find(hero);
+        if (me is null) return null;
+        var enemyHeroes = ResolveAll(enemies, []).Where(h => h.Id != me.Id).Take(5).ToList();
+        var pick = picks.Evaluate(me, enemyHeroes);
+        var facts = enemyHeroes.Select((e, i) => new EnemyFacts(
+            Facts(e), EnemyThreats.For(e.Name).Select(ItemRules.Describe).ToList(), pick.VsEnemies[i].Games, pick.VsEnemies[i].Advantage)).ToList();
+        return (Facts(me), pick, facts);
+    }
+
     private List<string> ItemNames(Hero me, List<string> enemies, int gameTime, int top) =>
         items.Suggest(new ItemRequest { Hero = me.Name, GameTime = gameTime, Enemies = enemies, Top = top })?
             .Items.Select(i => i.Name).ToList() ?? [];

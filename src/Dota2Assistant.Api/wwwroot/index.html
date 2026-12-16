@@ -106,6 +106,9 @@
   .review .head small { color: var(--muted); margin-left: auto; }
   .review p { margin: 4px 0; line-height: 1.45; }
   .review p b { color: var(--accent); }
+  .why { margin-left: 8px; font-size: 11px; font-weight: 400; color: #a99be0; cursor: pointer; text-decoration: underline; }
+  .why-text { grid-column: 3 / -1; font-size: 12px; line-height: 1.45; color: var(--text); background: #1e1a2c; border: 1px solid #3a3058; border-radius: 6px; padding: 6px 8px; margin-top: 4px; }
+  .why-text.err { color: #e5b3b3; border-color: #5a3030; background: #2c1a1a; }
   .plan .section { margin-bottom: 8px; }
   .plan .section b { color: var(--accent); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
@@ -353,8 +356,8 @@ async function suggest() {
     return `<div class="pick" data-id="${p.hero.id}">
       <div class="rank">${i + 1}</div>
       <div class="icon">${heroImg(h)}</div>
-      <div><div class="title">${esc(p.hero.localized_name)}${p.is_comfort ? '<span class="star" title="One of your heroes">★</span>' : ""}</div>
-           <div class="reason">${esc(p.reason)}</div></div>
+      <div><div class="title">${esc(p.hero.localized_name)}${p.is_comfort ? '<span class="star" title="One of your heroes">★</span>' : ""}<a class="why" data-why="pick" data-key="${p.hero.id}">Why?</a></div>
+           <div class="reason">${esc(p.reason)}</div>${whyHtml("pick:" + p.hero.id + ":" + d.enemies.join(","))}</div>
       <div class="score ${p.score >= 0 ? "pos" : "neg"}" title="Counter ${pct(p.counter_score)} · Patch strength ${pct(p.strength_score)}">${pct(p.score)}</div>
       <div class="detail">${bars}</div>
     </div>`;
@@ -404,6 +407,38 @@ async function askCoach(kind) {
   } finally { btn.disabled = false; btn.textContent = label; }
 }
 document.querySelectorAll("[data-coach]").forEach(b => b.addEventListener("click", () => askCoach(b.dataset.coach)));
+
+// ---- "Why?" links: the coach explains one suggestion. Answers are kept here, because the lists re-render often. ----
+const why = new Map(); // key → { text, err } or "loading"
+function whyHtml(key) {
+  const w = why.get(key);
+  if (!w) return "";
+  if (w === "loading") return `<div class="why-text">Thinking…</div>`;
+  return `<div class="why-text${w.err ? " err" : ""}">${esc(w.text)}</div>`;
+}
+
+async function askWhy(kind, id) {
+  const enemies = state.draft.enemies.map(String);
+  const key = `${kind}:${id}:${state.draft.enemies.join(",")}`;
+  if (why.has(key)) { why.delete(key); rerender(kind); return; } // a second click hides it
+  why.set(key, "loading"); rerender(kind);
+  const [url, body] = kind === "pick"
+    ? ["/coach/why/pick", { hero: String(id), enemies }]
+    : ["/coach/why/item", { item: id, enemies }];
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const b = res ? await res.json().catch(() => ({})) : {};
+  why.set(key, res?.ok ? { text: b.text } : { text: b.detail || b.message || "The coach is not reachable.", err: true });
+  rerender(kind);
+}
+const rerender = kind => kind === "pick" ? suggest() : loadItems();
+
+// Delegated, so it works for rows rendered later. Stops the click from also opening or closing the row.
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-why]");
+  if (!a) return;
+  e.stopPropagation();
+  askWhy(a.dataset.why, a.dataset.key);
+}, true);
 
 // ---- Game plan tab (stronger model, only on click) ----
 async function askPlan() {
@@ -489,8 +524,8 @@ async function loadItems() {
     ${s.items.map(i => `
       <div class="item">
         <div class="icon"><img src="${ITEM_CDN}${esc(i.key)}.png" alt="" onerror="this.style.display='none'"></div>
-        <div><div class="title">${esc(i.name)}</div>
-             <div class="reason">${i.reasons.map(r => r.startsWith("vs ") ? `<span class="vs">${esc(r)}</span>` : esc(r)).join(" · ")}</div></div>
+        <div><div class="title">${esc(i.name)}<a class="why" data-why="item" data-key="${esc(i.key)}">Why?</a></div>
+             <div class="reason">${i.reasons.map(r => r.startsWith("vs ") ? `<span class="vs">${esc(r)}</span>` : esc(r)).join(" · ")}</div>${whyHtml("item:" + i.key + ":" + state.draft.enemies.join(","))}</div>
         <div class="cost">${i.remaining_cost < i.cost ? `${i.remaining_cost}<small>of ${i.cost}</small>` : i.cost}
              ${i.can_afford ? `<div><span class="buy">BUY NOW</span></div>` : `<small>${i.remaining_cost - s.gold} more</small>`}</div>
       </div>`).join("") || `<div class="empty">No suggestions.</div>`}`;

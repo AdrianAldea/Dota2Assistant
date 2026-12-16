@@ -213,6 +213,7 @@ When the match is found, the assistant clears the heroes of your last match by i
    - a reason, like *"good vs Anti-Mage (+13.2%), Medusa (+11.4%); weak vs Invoker (−2.9%)"*;
    - click a suggestion to see its win rate against each enemy.
 5. Narrow them down with **Role** (Carry, Support...) and **Your heroes**.
+   Click **Why?** next to a suggestion to have the coach explain the numbers in a sentence or two: which abilities or items win those matchups, for example *"Necrophos' Heartstopper Aura and heal-blocking ultimate punish Anti-Mage, who has no burst to kill him."* The answer is kept, so clicking again on the same draft is instant.
 6. Optional: click **Ask the coach which to pick** for a short recommendation.
 
 ## After the picks: your game plan
@@ -248,7 +249,7 @@ When the game starts, the draft page switches to the **Items** tab and the overl
    - what each costs **after the components you already have**;
    - **BUY NOW** / **BUY** if you can afford it, otherwise how much gold you still need.
 3. Items you already have, and the parts they're built from, are never suggested.
-4. Optional: click **Ask the coach what to buy** on the draft page for a short tip.
+4. Optional: click **Ask the coach what to buy** on the draft page for a short tip, or **Why?** next to an item to learn what it does against these enemies.
 
 ### Live tips from the coach
 
@@ -472,6 +473,8 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/coach/items` | The coach's item advice for the live game |
 | GET | `/coach/reviews` | Saved match reviews, newest first, and matches still waiting for OpenDota |
 | POST | `/coach/review` | Review a match now. Body `{"match_id": 8123456789, "hero": "Axe"}`, or empty for your last match |
+| POST | `/coach/why/pick` | Why a hero is suggested. Body `{"hero":"Necrophos","enemies":["Anti-Mage"]}` |
+| POST | `/coach/why/item` | Why an item is suggested. Body `{"item":"black_king_bar"}`; hero and enemies default to the live game and draft |
 | GET | `/coach/tips` | Live tips given in this match, and the Roshan kills seen |
 | POST | `/coach/plan` | Game plan. Body `{"hero":"Monkey King","enemies":["Shadow Fiend"],"allies":[]}`; leave fields out to use your hero from Dota 2 and the saved draft |
 | GET | `/detect/status` | What automatic enemy detection last saw |
@@ -536,7 +539,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations.
 
 ## License
 
