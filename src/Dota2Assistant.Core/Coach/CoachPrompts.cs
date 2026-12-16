@@ -19,6 +19,46 @@ public static class CoachPrompts
         Be direct and practical: what to do and why.
         """;
 
+    /// <summary>For the "Why?" links: the mechanics behind one suggestion.</summary>
+    public const string WhySystem = """
+        You are a Dota 2 coach explaining one suggestion of a draft and item assistant.
+        The numbers were calculated from public match data; explain the game mechanics behind them:
+        which abilities, items or play patterns make it work, or what the weakness is.
+        Use general knowledge of heroes and items. Never invent numbers; only quote numbers in the facts.
+        If you are unsure about an ability in the current patch, stay general.
+        Answer in at most 2 short sentences, plain text.
+        """;
+
+    /// <summary>Why a hero is suggested against these enemies.</summary>
+    public static string ForWhyPick(HeroFacts hero, PickCandidate pick, IReadOnlyList<EnemyFacts> enemies)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"Suggested pick: {Describe(hero)}. Total score {Pct(pick.Score)}.");
+        foreach (var e in enemies)
+        {
+            sb.Append($"- vs {Describe(e.Hero)}");
+            if (e.Threats.Count > 0) sb.Append($" (brings {string.Join(", ", e.Threats)})");
+            sb.AppendLine(e.Games > 0 ? $": advantage {Pct(e.Advantage)} over {e.Games} games" : ": no matchup data");
+        }
+        sb.AppendLine();
+        sb.AppendLine($"Why is {hero.Name} good or bad against these heroes? Name the abilities or items that decide the matchups with the biggest numbers.");
+        return sb.ToString();
+    }
+
+    /// <summary>Why an item is suggested for this hero and these enemies.</summary>
+    public static string ForWhyItem(string hero, ItemSuggestion item, IReadOnlyList<EnemyThreatInfo> enemies)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"I'm playing {hero}. Suggested item: {item.Name} ({item.Cost} gold).");
+        sb.AppendLine($"Why our rules suggest it: {(item.Reasons.Count > 0 ? string.Join("; ", item.Reasons) : "popular on this hero")}.");
+        var threats = enemies.Where(e => e.Threats.Count > 0).ToList();
+        if (threats.Count > 0)
+            sb.AppendLine("Enemies: " + string.Join("; ", threats.Select(e => $"{e.Enemy} ({string.Join(", ", e.Threats)})")) + ".");
+        sb.AppendLine();
+        sb.AppendLine($"What does {item.Name} do for me in this game? Name the effect of the item that matters against these enemies.");
+        return sb.ToString();
+    }
+
     /// <summary>For post-match reviews: concrete mistakes with a fix each.</summary>
     public const string ReviewSystem = """
         You are an experienced Dota 2 coach reviewing one of the player's matches.

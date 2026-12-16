@@ -83,6 +83,48 @@ public static class CoachEndpoints
             }),
         });
 
+        // "Why?" on a pick suggestion: the abilities or items behind the matchup numbers. Cached per hero and enemies.
+        app.MapPost("/coach/why/pick", async (WhyPickRequest request, GamePlanBuilder builder, DotaDataRepository data,
+            ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+        {
+            if (Unavailable(data, coach) is { } problem) return problem;
+            if (builder.Matchups(request.Hero, request.Enemies) is not { } m)
+                return Results.NotFound(new { message = $"Unknown hero '{request.Hero}'" });
+            if (m.Enemies.Count == 0)
+                return Results.BadRequest(new { message = "Add at least one enemy hero first." });
+
+            return await AskAsync(coach, CoachPrompts.ForWhyPick(m.Hero, m.Pick, m.Enemies), log, ct, CoachPrompts.WhySystem);
+        });
+
+        // "Why?" on an item suggestion, for your hero (from Dota, or given) and the saved enemies.
+        app.MapPost("/coach/why/item", async (WhyItemRequest request, ItemSuggester suggester, DotaDataRepository data,
+            GameStateStore game, CurrentDraft draft, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+        {
+            if (Unavailable(data, coach) is { } problem) return problem;
+            var hero = request.Hero ?? game.Current?.Hero?.Name;
+            if (string.IsNullOrWhiteSpace(hero))
+                return Results.NotFound(new { message = "No hero yet. Pick a hero in Dota 2 first." });
+
+            // Same stage and enemies as the Items tab, so the reasons match what you see. Gold doesn't change the reasons.
+            var suggestions = suggester.Suggest(new ItemRequest
+            {
+                Hero = hero,
+                GameTime = game.Current?.Map?.ClockTime ?? 0,
+                Enemies = request.Enemies is { Count: > 0 } e ? e : draft.State.Enemies,
+                Top = 20,
+            });
+            if (suggestions is null)
+                return Results.NotFound(new { message = $"Unknown hero '{hero}'" });
+
+            var key = request.Item.Replace("item_", "");
+            var item = suggestions.Items.FirstOrDefault(i => i.Key == key)
+                       ?? (data.FindItem(key) is { } found ? new ItemSuggestion(found.Key, found.DisplayName, found.Cost, found.Cost, false, 0, []) : null);
+            if (item is null)
+                return Results.NotFound(new { message = $"Unknown item '{request.Item}'" });
+
+            return await AskAsync(coach, CoachPrompts.ForWhyItem(suggestions.Hero, item, suggestions.EnemyThreats), log, ct, CoachPrompts.WhySystem);
+        });
+
         // Your match reviews, newest first, and the matches still waiting for OpenDota.
         app.MapGet("/coach/reviews", async (ReviewStore store, PostMatchReviewService auto, CancellationToken ct) => new
         {
@@ -164,6 +206,12 @@ public static class CoachEndpoints
             });
         });
     }
+
+    /// <summary>Body of POST /coach/why/pick: the suggested hero and the enemies, any name form.</summary>
+    public sealed record WhyPickRequest(string Hero, List<string> Enemies);
+
+    /// <summary>Body of POST /coach/why/item: the item key (blink or item_blink); hero and enemies default to the live game and draft.</summary>
+    public sealed record WhyItemRequest(string Item, string? Hero, List<string>? Enemies);
 
     /// <summary>Body of POST /coach/review. Every field is optional.</summary>
     public sealed record ReviewRequest(long? MatchId, string? SteamId, string? Hero);

@@ -86,3 +86,15 @@ POST {{host}}/coach/review
 Content-Type: application/json
 
 { "match_id": 8123456789, "hero": "Axe" }
+
+### Why is a hero suggested?
+POST {{host}}/coach/why/pick
+Content-Type: application/json
+
+{ "hero": "Necrophos", "enemies": ["Anti-Mage", "Lion"] }
+
+### Why is an item suggested? (hero and enemies from the live game and draft unless given)
+POST {{host}}/coach/why/item
+Content-Type: application/json
+
+{ "item": "black_king_bar", "hero": "Axe", "enemies": ["Lion", "Riki"] }
