@@ -7,12 +7,26 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout can't fetch from a repository that uses SHA-256 commit hashes (like this one):
+      # it creates a SHA-1 repository and then fails with "couldn't find remote ref". So check out by hand.
+      # github.ref is refs/pull/<n>/merge for a pull request and refs/heads/main for a push.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
+          git log --oneline -1
 
       - uses: actions/setup-dotnet@v4
         with:
