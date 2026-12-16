@@ -83,8 +83,11 @@ public sealed record EnemyMatchup(string Enemy, int Games, double WinRate, doubl
 /// Subtracting the hero's own average isolates "is this hero good against THESE enemies"
 /// from "is this hero strong in general", which is scored separately.
 /// </summary>
-public sealed class PickSuggester(DotaDataRepository data, DraftOptions options, HeroPool? pool = null)
+public sealed class PickSuggester(DotaDataRepository data, DraftOptions options, HeroPool? pool = null, Features.FeatureSwitches? features = null)
 {
+    // The Settings tab's "Hero pool" switch decides when there is one; Draft:UseHeroPool otherwise (tests).
+    private bool UsePool => features?.IsOn(Features.Feature.HeroPool) ?? options.UseHeroPool;
+
     public DraftSuggestion Suggest(DraftRequest request)
     {
         var unknown = new List<string>();
@@ -117,7 +120,7 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options,
     private Dictionary<int, double> ComfortWeights(DraftRequest request, List<string> unknown)
     {
         var weights = new Dictionary<int, double>();
-        if (options.UseHeroPool && pool?.Current is { } profile)
+        if (UsePool && pool?.Current is { } profile)
             foreach (var h in profile.Heroes)
                 weights[h.HeroId] = h.Weight;
 
@@ -148,7 +151,7 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options,
         var isComfort = comfort > 0;
 
         return new PickCandidate(Ref(hero), score, counter, strength, isComfort, vs,
-            Explain(vs, strength, isComfort, isComfort && options.UseHeroPool ? pool?.Get(hero.Id) : null));
+            Explain(vs, strength, isComfort, isComfort && UsePool ? pool?.Get(hero.Id) : null));
     }
 
     private static double AverageWinRate(IReadOnlyList<Matchup> matchups)

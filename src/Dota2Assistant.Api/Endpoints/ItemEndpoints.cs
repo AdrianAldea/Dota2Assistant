@@ -1,6 +1,7 @@
 using Dota2Assistant.Api.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.State;
 
@@ -15,8 +16,9 @@ public static class ItemEndpoints
         //   /items/suggest?hero=axe&gold=2500&time=900&owned=item_blink,item_phase_boots&enemies=Riki,Lion
         app.MapGet("/items/suggest", (
             ItemSuggester suggester, DotaDataRepository data, GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems,
-            string? hero, int? gold, int? time, string? owned, string? enemies, int top = 6) =>
+            FeatureSwitches features, string? hero, int? gold, int? time, string? owned, string? enemies, int top = 6) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.Items) is { } off) return off;
             if (!data.IsLoaded)
                 return Results.Problem("Hero data is still downloading. Check /data/status.", statusCode: StatusCodes.Status503ServiceUnavailable);
 

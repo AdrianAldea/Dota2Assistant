@@ -6,6 +6,7 @@ using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Detection;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.OpenDota;
@@ -16,6 +17,20 @@ var builder = WebApplication.CreateBuilder(args);
 var openDotaOptions = builder.Configuration.GetSection(OpenDotaOptions.Section).Get<OpenDotaOptions>() ?? new();
 
 builder.Services.AddSingleton(TimeProvider.System);
+
+// An on/off switch per feature (Settings tab), saved to features.json. The old appsettings flags are only the
+// starting values, used until a feature is switched on the Settings tab for the first time.
+var coachDefaults = builder.Configuration.GetSection(CoachOptions.Section).Get<CoachOptions>() ?? new();
+var draftDefaults = builder.Configuration.GetSection(DraftOptions.Section).Get<DraftOptions>() ?? new();
+builder.Services.AddSingleton(new FeatureSwitches(
+    builder.Configuration["Features:Path"] is { Length: > 0 } featuresPath ? featuresPath : FeatureSwitches.DefaultPath(),
+    new Dictionary<string, bool>
+    {
+        [Feature.LiveTips] = coachDefaults.LiveTips,
+        [Feature.Reviews] = coachDefaults.AutoReview,
+        [Feature.SmartItems] = coachDefaults.SmartItems,
+        [Feature.HeroPool] = draftDefaults.UseHeroPool,
+    }));
 
 // Step 1: live game state from Dota 2
 builder.Services.AddSingleton<GameStateStore>();
@@ -119,6 +134,7 @@ app.MapProfileEndpoints();
 app.MapItemEndpoints();
 app.MapCoachEndpoints();
 app.MapDetectionEndpoints();
+app.MapFeatureEndpoints();
 
 app.Run();
 

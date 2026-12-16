@@ -30,7 +30,7 @@ It reads the game only through Valve's official **Game State Integration (GSI)**
 - [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [Your hero pool](#your-hero-pool) · [After the game](#after-the-game)
 
 **Part 3: Reference**
-- [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
+- [Turn features on and off](#turn-features-on-and-off) · [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
 
 ---
 
@@ -249,7 +249,7 @@ When the game starts, the draft page switches to the **Items** tab and the overl
    - what each costs **after the components you already have**;
    - **BUY NOW** / **BUY** if you can afford it, otherwise how much gold you still need.
 3. Items you already have, and the parts they're built from, are never suggested.
-4. **The coach's top 3.** The coach also re-ranks that list for your exact game (your items, level, the stage of the game and what the enemies bring) and picks the 3 best, each with a short reason. They're marked ★ in the overlay and shown as **Coach's top 3 for this game** on the Items tab. The coach can only choose from the assistant's own list, so it never invents items or prices. Its first answer for a situation takes a few seconds; until then you see the normal list. Turn it off with `Coach:SmartItems` = `false`.
+4. **The coach's top 3.** The coach also re-ranks that list for your exact game (your items, level, the stage of the game and what the enemies bring) and picks the 3 best, each with a short reason. They're marked ★ in the overlay and shown as **Coach's top 3 for this game** on the Items tab. The coach can only choose from the assistant's own list, so it never invents items or prices. Its first answer for a situation takes a few seconds; until then you see the normal list. Turn it off with **Coach's top 3 items** on the Settings tab.
 5. Optional: click **Ask the coach what to buy** on the draft page for a short tip, or **Why?** next to an item to learn what it does against these enemies.
 
 ### Ask the coach a question
@@ -286,7 +286,7 @@ Tips fit the moment:
 - **Your ultimate as Dota describes it.** The level 6/12/18 tip gets your ultimate's real tooltip text (from OpenDota's ability data), so the AI doesn't describe it from memory. The game plan gets all your abilities and each enemy's ultimate the same way.
 - **The game phase.** Every tip knows if it's the laning stage (0–10 min), mid game or late game. After the laning stage, a tip from the AI that talks about last hits or denies is replaced by the plain rule text.
 
-What it **can't** know: as a player, Dota sends only your own data. The coach doesn't see enemy items, who killed you, or where the enemies are, so it never claims to. Turn tips off with `Coach:LiveTips` = `false`.
+What it **can't** know: as a player, Dota sends only your own data. The coach doesn't see enemy items, who killed you, or where the enemies are, so it never claims to. Turn tips off with **Live tips** on the Settings tab.
 
 While you play:
 
@@ -306,7 +306,7 @@ The pick bonus grows with games (full after 30) and with your win rate on the he
 
 **What am I good at?** asks the coach to read your pool: which roles you're strongest at, heroes to play more or less, a gap in your pool with 1 or 2 heroes to fill it, and one habit to work on.
 
-The pool is saved in `%LOCALAPPDATA%\Dota2Assistant\hero-pool.json`. Set `Draft:UseHeroPool` to `false` to turn it off.
+The pool is saved in `%LOCALAPPDATA%\Dota2Assistant\hero-pool.json`. Turn it off with **Hero pool** on the Settings tab.
 
 ## After the game
 
@@ -326,6 +326,27 @@ When you're done for the day: right-click the tray icon → **Exit** to close th
 
 # Part 3: Reference
 
+## Turn features on and off
+
+Every feature has its own checkbox on the **Settings** tab of the draft page (http://localhost:5050), so you can test them one at a time. A change works at once, on the draft page and in the overlay, without restarting anything, and is kept after a restart (in `%LOCALAPPDATA%\Dota2Assistant\features.json`). **Turn all off** and then ticking just one is the quickest way to try a single feature.
+
+| Checkbox | What turns off |
+|---|---|
+| Pick suggestions | The Picks tab list and the overlay's picks during hero selection. |
+| Item suggestions | The rule-based list on the Items tab and in the overlay. |
+| Hero pool | Fetching your games from OpenDota, the Profile tab, and the pick bonus for your pool heroes. Heroes you type in still get it. |
+| Ask the coach buttons | "Ask the coach which to pick", "Ask the coach what to buy" and "What am I good at?". |
+| "Why?" links | The **Why?** links next to picks and items. |
+| Game plan | The Game plan tab and the overlay's plan in strategy time (the overlay shows items instead). |
+| Live tips | Tips during the match. |
+| Coach's top 3 items | The coach's re-ranked items (★). |
+| In-game questions | Ctrl+Alt+A in the overlay and the question box on the Items tab. |
+| Match reviews | Automatic reviews after each match and the **Review match** button. Saved reviews still show. |
+| Recognize heroes on screen | The overlay reading the top bar. Same switch as the tray menu item. |
+| Read enemy items on screen | The overlay reading the bottom HUD. Same switch as the tray menu item. |
+
+A feature that is off answers `403` with "… is turned off" if something still calls it. The old settings `Coach:LiveTips`, `Coach:AutoReview`, `Coach:SmartItems` and `Draft:UseHeroPool` are now only the starting values, used until you change that checkbox.
+
 ## Overlay controls and options
 
 A small native app that stays on top of Dota 2. It shows the top picks during hero selection and the top items during the game, and switches by itself. It never takes focus from the game, stays out of the taskbar and Alt+Tab, and remembers where you put it.
@@ -339,7 +360,7 @@ A small native app that stays on top of Dota 2. It shows the top picks during he
 | Drag the bottom-right corner | Resize it |
 | Click **–** on the bar | Hide it (Ctrl+Alt+O or the tray icon brings it back) |
 | Double-click the tray icon | Show or hide |
-| Right-click the tray icon | Show or hide, click-through, opacity, recognize heroes on screen, open the draft page, reload, reset position, exit |
+| Right-click the tray icon | Show or hide, click-through, opacity, recognize heroes on screen, read enemy items on screen, open the draft page, reload, reset position, exit |
 
 If another app already uses one of the hotkeys, the overlay says so in a tray notification; use the tray menu instead.
 
@@ -360,7 +381,7 @@ Example: `Dota2Assistant.Overlay.exe --opacity 0.75 --x 20 --y 300 --click-throu
 
 ## Automatic heroes from the screen
 
-While the overlay runs and Dota 2 is the active window, it looks at the bar with the ten hero portraits at the top of the screen every 4 seconds, recognizes the heroes, and fills in **Enemies** and **Your team**. It's on by default; turn it off with **Recognize heroes on screen** in the tray menu.
+While the overlay runs and Dota 2 is the active window, it looks at the bar with the ten hero portraits at the top of the screen every 4 seconds, recognizes the heroes, and fills in **Enemies** and **Your team**. It's on by default; turn it off with **Recognize heroes on screen** in the tray menu or on the Settings tab.
 
 - It works during hero selection, strategy time and the game. During hero selection a hero can only be recognized once Dota shows it, and bans are not read.
 - It knows which side is yours from Dota's game data (required during hero selection), or in the game from the marks under your allies' portraits (the ultimate diamond, or health bars). Without the game data, it can take until your team has ultimates.
@@ -372,7 +393,7 @@ While the overlay runs and Dota 2 is the active window, it looks at the bar with
 
 ## Enemy items from the screen
 
-Dota doesn't send enemy items to players, but it shows them: **click an enemy hero** (or its portrait in the top bar), and its inventory appears at the bottom of the screen. While the overlay runs, it checks the bottom of the screen every 3 seconds during a match. When it sees an enemy's abilities there, it knows which enemy you selected and reads the items next to them. It's on by default; turn it off with **Read enemy items on screen** in the tray menu.
+Dota doesn't send enemy items to players, but it shows them: **click an enemy hero** (or its portrait in the top bar), and its inventory appears at the bottom of the screen. While the overlay runs, it checks the bottom of the screen every 3 seconds during a match. When it sees an enemy's abilities there, it knows which enemy you selected and reads the items next to them. It's on by default; turn it off with **Read enemy items on screen** in the tray menu or on the Settings tab.
 
 What the items are used for:
 
@@ -441,15 +462,16 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `OpenDota:CachePath` | empty | Cache file. Empty = `%LOCALAPPDATA%\Dota2Assistant\dota-data.json`. |
 | `Draft:ComfortHeroes` | `[]` | Your heroes, for example `["Axe", "Lion"]`. |
 | `Draft:ComfortBonus` | `0.03` | Bonus for your heroes (+3%). Heroes from your hero pool get a share of it. |
-| `Draft:UseHeroPool` | `true` | Use your most played heroes from OpenDota as your heroes. |
+| `Draft:UseHeroPool` | `true` | Starting value of the **Hero pool** checkbox (Settings tab). |
 | `Draft:SteamId` | empty | Your Steam id or account id, for the hero pool. Empty = read it from Dota 2. |
 | `Draft:HeroPoolDays` | `180` | How many days of games the hero pool looks at. |
 | `Draft:StrengthWeight` | `0.5` | How much patch strength counts compared to counters. |
 | `Draft:PriorGames` | `40` | How much to distrust matchups with few games. |
 | `Coach:Provider` | `Ollama` | Which AI the coach uses: `Ollama` (free, local) or `Claude` (needs an API key). |
-| `Coach:LiveTips` | `true` | Short tips during the match at key moments. |
-| `Coach:AutoReview` | `true` | Review each match by itself after it ends. |
-| `Coach:SmartItems` | `true` | The coach re-ranks the item suggestions for your game (★ in the overlay). |
+| `Coach:LiveTips` | `true` | Starting value of the **Live tips** checkbox (Settings tab). |
+| `Coach:AutoReview` | `true` | Starting value of the **Match reviews** checkbox (Settings tab). |
+| `Coach:SmartItems` | `true` | Starting value of the **Coach's top 3 items** checkbox (Settings tab). |
+| `Features:Path` | empty | Where the checkboxes are saved. Empty = `%LOCALAPPDATA%\Dota2Assistant\features.json`. |
 | `Coach:TipIntervalSeconds` | `120` | At least this long between two tips. Urgent tips (deaths, Roshan) may come after a third of it. |
 | `Ollama:BaseUrl` | `http://localhost:11434/` | Where Ollama runs. |
 | `Ollama:Model` | `qwen3:8b` | Local model for tips. Download it with `ollama pull`. |
@@ -512,6 +534,8 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/` | Draft page |
 | GET | `/overlay.html` | Compact overlay page |
 | GET | `/health` | Health check |
+| GET | `/features` | Every feature and whether it's on (Settings tab) |
+| PUT | `/features/{key}` | Turn one on or off. Body `{"on": false}`. Keys: `picks`, `items`, `hero_pool`, `coach_explain`, `why`, `game_plan`, `live_tips`, `smart_items`, `ask`, `reviews`, `screen_heroes`, `screen_items` |
 | POST | `/gsi` | Dota 2 posts the game state here |
 | GET | `/state` | Latest game state: hero, gold, items, abilities, and how many seconds ago it arrived |
 | GET | `/state/raw` | Exactly what Dota 2 sent last (includes the auth token, local use only) |
@@ -572,10 +596,10 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | No review after the game | Open the **Reviews** tab: it says what each match is waiting for. OpenDota can take 10 to 20 minutes on busy days. If it says you weren't found, turn on **Expose Public Match Data** or type your hero. |
 | No Roshan tips | Copy the cfg file again (it now has `"events" "1"`) and restart Dota 2. http://localhost:5050/coach/tips lists the Roshan kills the assistant saw. |
 | **Ctrl+Alt+A** does nothing, or the game keeps the keyboard | Another app may use the hotkey: use **Ask the coach** in the tray menu. In exclusive fullscreen Windows can't show the overlay; use **Borderless window** (step 5). |
-| No live tips at all | Tips come only during the match (after the horn) and at most every 2 minutes. Check `Coach:LiveTips` and the assistant's console: each tip is logged as *Live tip at 12:30*. |
+| No live tips at all | Tips come only during the match (after the horn) and at most every 2 minutes. Check **Live tips** on the Settings tab and the assistant's console: each tip is logged as *Live tip at 12:30*. |
 | The game plan takes very long | The first question loads the model into video memory. If it stays slow, run `ollama ps`: the **PROCESSOR** column should say `100% GPU`. |
 | The coach shows an error with Claude | Check the key with `dotnet user-secrets list --project src/Dota2Assistant.Api` and restart. The message shows Claude's error. |
-| The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), at least one hero must be picked, and the overlay must not cover the heroes at the top. During hero selection it also needs Dota's game data: the header of the draft page must not say **No game detected**. Check **Recognize heroes on screen** in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
+| The overlay doesn't fill in heroes | Dota 2 must be the active window (click on it), at least one hero must be picked, and the overlay must not cover the heroes at the top. During hero selection it also needs Dota's game data: the header of the draft page must not say **No game detected**. Check **Recognize heroes on screen** on the Settings tab or in the tray menu and see http://localhost:5050/detect/screen. The first time, the overlay needs internet to download the portraits. |
 | `dotnet` is not recognized | Install the .NET 10 SDK (step 1) and open a new PowerShell window. |
 | Automatic detection finds nothing | Open http://localhost:5050/detect/status. It says what step it's stuck on and shows Valve's response. It doesn't work in bot games. |
 | Port 5050 is already in use | Change `Urls` in `appsettings.json` **and** the `uri` in the Dota cfg file, then restart Dota. |

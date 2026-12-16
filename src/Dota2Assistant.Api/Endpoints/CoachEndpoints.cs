@@ -4,6 +4,7 @@ using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.State;
 
@@ -28,8 +29,9 @@ public static class CoachEndpoints
         });
 
         app.MapPost("/coach/draft", async (DraftRequest request, PickSuggester suggester, DotaDataRepository data,
-            ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.CoachExplain) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
 
             var suggestion = suggester.Suggest(request with { Top = 5 });
@@ -40,8 +42,10 @@ public static class CoachEndpoints
         });
 
         app.MapGet("/coach/items", async (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features,
+            ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.CoachExplain) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
 
             var state = game.Current;
@@ -57,9 +61,9 @@ public static class CoachEndpoints
         });
 
         // Live tips given in this match, newest last. The overlay and the Items tab poll this.
-        app.MapGet("/coach/tips", (LiveTipFeed feed, LiveCoach live, CoachOptions options) => new
+        app.MapGet("/coach/tips", (LiveTipFeed feed, LiveCoach live, FeatureSwitches features) => new
         {
-            enabled = options.LiveTips,
+            enabled = features.IsOn(Feature.LiveTips),
             roshanKills = live.RoshanKills.Order().Select(LiveTipRules.Clock),
             tips = feed.All.Select(t => new
             {
@@ -75,10 +79,9 @@ public static class CoachEndpoints
         // The first call for a situation returns 202 (pending) at once and asks the model in the background,
         // so the overlay never waits; it shows the rules' list until the coach's answer is ready.
         app.MapGet("/coach/items/smart", (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, CoachOptions options) =>
+            CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features) =>
         {
-            if (!options.SmartItems)
-                return Results.NotFound(new { message = "Turned off (Coach:SmartItems)." });
+            if (FeatureEndpoints.Off(features, Feature.SmartItems) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
             var state = game.Current;
             if (string.IsNullOrEmpty(state?.Hero?.Name))
@@ -125,8 +128,9 @@ public static class CoachEndpoints
         // A question during the match (overlay hotkey or the Items tab), answered from the live game.
         app.MapPost("/coach/ask", async (AskRequest request, ItemSuggester suggester, DotaDataRepository data,
             GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, LiveCoach live, LiveTipFeed tips,
-            ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.Ask) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
             if (string.IsNullOrWhiteSpace(request.Question))
                 return Results.BadRequest(new { message = "Type a question first." });
@@ -148,8 +152,9 @@ public static class CoachEndpoints
 
         // "Why?" on a pick suggestion: the abilities or items behind the matchup numbers. Cached per hero and enemies.
         app.MapPost("/coach/why/pick", async (WhyPickRequest request, GamePlanBuilder builder, DotaDataRepository data,
-            ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.Why) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
             if (builder.Matchups(request.Hero, request.Enemies) is not { } m)
                 return Results.NotFound(new { message = $"Unknown hero '{request.Hero}'" });
@@ -161,8 +166,10 @@ public static class CoachEndpoints
 
         // "Why?" on an item suggestion, for your hero (from Dota, or given) and the saved enemies.
         app.MapPost("/coach/why/item", async (WhyItemRequest request, ItemSuggester suggester, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features,
+            ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.Why) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
             var hero = request.Hero ?? game.Current?.Hero?.Name;
             if (string.IsNullOrWhiteSpace(hero))
@@ -193,8 +200,10 @@ public static class CoachEndpoints
         // The coach's read of your hero pool: strengths by role, heroes to play more or less, and a gap to fill.
         // Uses the stronger model; cached until the pool changes (it refreshes once a day).
         app.MapPost("/coach/profile", async (HeroPool pool, DotaDataRepository data, ICoachLlm coach, CoachAnswerCache cache,
-            ILogger<ICoachLlm> log, CancellationToken ct) =>
+            FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            // Needs both: it's an "Ask the coach" button, about the hero pool.
+            if ((FeatureEndpoints.Off(features, Feature.HeroPool) ?? FeatureEndpoints.Off(features, Feature.CoachExplain)) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
             if (pool.Current is not { Heroes.Count: > 0 } profile)
                 return Results.NotFound(new { message = "No hero pool yet. Open the Profile tab and refresh it first." });
@@ -212,8 +221,10 @@ public static class CoachEndpoints
 
         // Review a match now. Without a body: the last match Dota reported, with your Steam id and hero from Dota.
         app.MapPost("/coach/review", async (ReviewRequest? request, MatchReviewer reviewer, OpenDotaClient openDota,
-            DotaDataRepository data, GameStateStore game, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            DotaDataRepository data, GameStateStore game, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features,
+            ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.Reviews) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
 
             var state = game.Current;
@@ -249,8 +260,10 @@ public static class CoachEndpoints
         // Pre-game plan for your hero against this draft, from the stronger model.
         // Missing fields come from Dota 2 (your hero) and the saved draft (teammates, enemies).
         app.MapPost("/coach/plan", async (GamePlanRequest? request, GamePlanBuilder builder, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, ICoachLlm coach, CoachAnswerCache cache, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            GameStateStore game, CurrentDraft draft, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features,
+            ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.GamePlan) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
 
             // The overlay sends an empty body: everything then comes from the live game and the saved draft.

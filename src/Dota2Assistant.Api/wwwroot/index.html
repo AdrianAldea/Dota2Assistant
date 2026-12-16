@@ -74,6 +74,8 @@
   .bar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--line); }
   .empty { color: var(--muted); padding: 20px 4px; text-align: center; }
   .tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .tabs { flex-wrap: wrap; }
+  .tab { white-space: nowrap; }
   .tab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 12px; color: var(--muted); font-weight: 600; }
   .tab.active { color: var(--text); border-bottom-color: var(--accent); }
   .panel { display: none; } .panel.active { display: block; }
@@ -117,6 +119,27 @@
   .plan .section { margin-bottom: 8px; }
   .plan .section b { color: var(--accent); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
+  .switch { display: grid; grid-template-columns: 20px 1fr; gap: 4px 10px; align-items: start; padding: 8px; border-radius: 8px; background: var(--panel-2); margin-bottom: 6px; cursor: pointer; }
+  .switch input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  .switch .title { font-weight: 600; }
+  .switch .reason { grid-column: 2; color: var(--muted); font-size: 12px; }
+  .switch-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+
+  /* Features turned off on the Settings tab: the body gets an "off-<key>" class, which hides that feature's parts
+     and shows its "turned off" note instead. */
+  .off-note { display: none; color: var(--accent); font-size: 13px; padding: 10px 4px; }
+  body.off-picks .off-note[data-off=picks], body.off-items .off-note[data-off=items], body.off-game_plan .off-note[data-off=game_plan],
+  body.off-reviews .off-note[data-off=reviews], body.off-hero_pool .off-note[data-off=hero_pool] { display: block; }
+  body.off-picks #picks, body.off-picks #unknown, body.off-picks #coach-picks,
+  body.off-items #items,
+  body.off-coach_explain #coach-picks, body.off-coach_explain #coach-items, body.off-coach_explain #coach-profile,
+  body.off-hero_pool #profile, body.off-hero_pool #coach-profile, body.off-hero_pool #profileControls,
+  body.off-why .why, body.off-why .why-text,
+  body.off-game_plan #coach-plan, body.off-game_plan #planControls,
+  body.off-live_tips #tips,
+  body.off-smart_items #coachItems,
+  body.off-ask #coach-ask,
+  body.off-reviews #coach-review, body.off-reviews #reviewControls { display: none; }
 </style>
 </head>
 <body>
@@ -154,6 +177,7 @@
       <button class="tab" data-tab="plan">Game plan</button>
       <button class="tab" data-tab="reviews">Reviews</button>
       <button class="tab" data-tab="profile">Profile</button>
+      <button class="tab" data-tab="settings">Settings</button>
     </div>
     <div class="panel active" id="panel-picks">
     <div class="controls">
@@ -168,11 +192,13 @@
         <input id="comfort" type="text" placeholder="e.g. Axe, Lion, Juggernaut">
       </label>
     </div>
+    <div class="off-note" data-off="picks">Pick suggestions are turned off. Turn them on in the Settings tab.</div>
     <div id="unknown" class="warn-box"></div>
     <div class="coach" id="coach-picks"><button data-coach="draft">Ask the coach which to pick</button></div>
     <div id="picks"><div class="empty">Add enemy heroes to get suggestions.</div></div>
     </div>
     <div class="panel" id="panel-items">
+      <div class="off-note" data-off="items">Item suggestions are turned off. Turn them on in the Settings tab.</div>
       <div class="coach" id="coach-items"><button data-coach="items">Ask the coach what to buy</button></div>
       <div class="coach" id="coach-ask">
         <input id="askInput" type="text" maxlength="300" placeholder="Ask anything about this game, e.g. how do I fight Lion? (Enter)" style="width:100%;box-sizing:border-box">
@@ -182,7 +208,8 @@
       <div class="tips" id="tips"></div>
     </div>
     <div class="panel" id="panel-plan">
-      <div class="controls">
+      <div class="off-note" data-off="game_plan">The game plan is turned off. Turn it on in the Settings tab.</div>
+      <div class="controls" id="planControls">
         <label>Your hero
           <select id="planHero"><option value="">From Dota 2</option></select>
         </label>
@@ -192,7 +219,8 @@
     </div>
     <div class="panel" id="panel-reviews">
       <p class="hint">Each match is reviewed by itself a few minutes after it ends, once OpenDota has it. You can also review any match by its id.</p>
-      <div class="controls">
+      <div class="off-note" data-off="reviews">Match reviews are turned off. Turn them on in the Settings tab.</div>
+      <div class="controls" id="reviewControls">
         <label>Match id <input id="reviewMatch" type="text" placeholder="last match"></label>
         <label>Your hero (other matches) <input id="reviewHero" type="text" placeholder="e.g. Axe"></label>
       </div>
@@ -202,12 +230,19 @@
     <div class="panel" id="panel-profile">
       <p class="hint">Your most played heroes from OpenDota. They get a bonus in the pick list (more for heroes you play a lot and win with).
         Needs "Expose Public Match Data" on in Dota 2 settings. Updates once a day.</p>
-      <div class="controls">
+      <div class="off-note" data-off="hero_pool">The hero pool is turned off. Turn it on in the Settings tab.</div>
+      <div class="controls" id="profileControls">
         <label>Steam id <input id="profileId" type="text" placeholder="from Dota 2"></label>
         <button id="profileBtn">Refresh</button>
       </div>
       <div id="profile"><div class="empty">Loading…</div></div>
       <div class="coach" id="coach-profile"><button id="profileCoachBtn">What am I good at?</button></div>
+    </div>
+    <div class="panel" id="panel-settings">
+      <p class="hint">Turn each feature on or off, to test them one at a time. Changes apply at once, to this page and the
+        overlay, and are kept after a restart.</p>
+      <div class="switch-actions"><button id="allOnBtn">Turn all on</button><button id="allOffBtn">Turn all off</button></div>
+      <div id="switches"><div class="empty">Loading…</div></div>
     </div>
   </section>
 </main>
@@ -229,6 +264,37 @@ const $ = id => document.getElementById(id);
 const shortName = h => h.name.replace("npc_dota_hero_", "");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const pct = v => (v >= 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+
+// ---- Feature switches (Settings tab). on(key) is true until the list has loaded, so nothing flickers off. ----
+let features = [];
+const on = key => features.find(f => f.key === key)?.on ?? true;
+async function loadFeatures() {
+  const list = await fetch("/features").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!list) return;
+  const changed = JSON.stringify(list) !== JSON.stringify(features);
+  features = list;
+  for (const f of features) document.body.classList.toggle("off-" + f.key, !f.on);
+  if (changed) { renderSwitches(); if (state.heroes.length) suggest(); }
+}
+function renderSwitches() {
+  $("switches").innerHTML = features.map(f => `<label class="switch">
+      <input type="checkbox" data-feature="${esc(f.key)}"${f.on ? " checked" : ""}>
+      <span class="title">${esc(f.name)}</span><span class="reason">${esc(f.description)}</span></label>`).join("");
+}
+async function setFeature(key, value) {
+  await fetch("/features/" + encodeURIComponent(key), { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ on: value }) }).catch(() => { });
+}
+$("switches").addEventListener("change", async e => {
+  const box = e.target.closest("[data-feature]");
+  if (!box) return;
+  await setFeature(box.dataset.feature, box.checked);
+  await loadFeatures();
+});
+for (const [id, value] of [["allOnBtn", true], ["allOffBtn", false]])
+  $(id).addEventListener("click", async () => { await Promise.all(features.map(f => setFeature(f.key, value))); await loadFeatures(); });
+// The overlay's tray menu can change the screen-reader switches too, so check now and then.
+setInterval(loadFeatures, 5000);
 
 function heroImg(h) {
   const initials = h.localized_name.split(/[\s-]/).map(w => w[0]).join("").slice(0, 3);
@@ -349,6 +415,7 @@ let pending = 0;
 async function suggest() {
   const ticket = ++pending;
   const d = state.draft;
+  if (!on("picks")) return;
   if (d.enemies.length === 0) {
     $("picks").innerHTML = `<div class="empty">Add enemy heroes to get suggestions.</div>`;
     $("unknown").textContent = "";
@@ -361,7 +428,11 @@ async function suggest() {
   };
   const res = await fetch("/draft/suggest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (ticket !== pending) return; // a newer request is on the way
-  if (!res.ok) { $("picks").innerHTML = `<div class="empty">Could not get suggestions (${res.status}).</div>`; return; }
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}));
+    $("picks").innerHTML = `<div class="empty">${esc(b.detail || `Could not get suggestions (${res.status}).`)}</div>`;
+    return;
+  }
   const s = await res.json();
 
   $("unknown").textContent = s.unknown_heroes?.length ? `Not recognised: ${s.unknown_heroes.join(", ")}` : "";
@@ -524,7 +595,6 @@ $("reviewBtn").addEventListener("click", reviewNow);
 function profileHtml(d) {
   const p = d.profile;
   const note = d.problem ? `<div class="empty">${esc(d.problem)}</div>` : "";
-  if (!d.enabled) return `<div class="empty">The hero pool is off (Draft:UseHeroPool).</div>`;
   if (!p?.heroes?.length) return note || `<div class="empty">No hero pool yet. Start Dota 2 or enter your Steam id, then Refresh.</div>`;
   // The bar shows the hero's share of the comfort bonus: weight 1 = the full Draft:ComfortBonus.
   const rows = p.heroes.map(h => `<tr><td>${heroImg(h)} ${esc(h.localized_name)}</td>
@@ -569,6 +639,7 @@ $("profileCoachBtn").addEventListener("click", async () => {
 
 // ---- The coach's top 3 next items for this game (re-ranked from the list below) ----
 async function loadCoachItems() {
+  if (!on("smart_items")) { $("coachItems").innerHTML = ""; return; }
   const r = await fetch("/coach/items/smart").catch(() => null);
   if (!r) return;
   if (r.status === 202) { $("coachItems").innerHTML = `<div class="threats">The coach is choosing your next items…</div>`; return; }
@@ -600,9 +671,11 @@ function showTab(name) {
   if (name === "items") loadItems();
   if (name === "reviews") loadReviews();
   if (name === "profile") loadProfile();
+  if (name === "settings") loadFeatures();
 }
 
 async function loadItems() {
+  if (!on("items")) return;
   const res = await fetch("/items/suggest?top=8").catch(() => null);
   if (!res) return;
   if (!res.ok) {
@@ -627,6 +700,7 @@ async function loadItems() {
 
 // Live tips given in this match, newest first. They come at key moments: repeated deaths, Roshan, power spikes...
 async function loadTips() {
+  if (!on("live_tips")) return;
   const t = await fetch("/coach/tips").then(r => r.json()).catch(() => null);
   if (!t || !t.tips.length) { $("tips").innerHTML = ""; return; }
   $("tips").innerHTML = `<h3>Coach tips this match</h3>` + t.tips.slice().reverse().map(x =>
@@ -693,7 +767,7 @@ $("resetBtn").addEventListener("click", () => { state.draft = { enemies: [], all
 $("role").value = store.get("d2a.role", "");
 fetch("/draft/config").then(r => r.json()).then(c => {
   $("comfort").value = store.get("d2a.comfort", (c.comfort_heroes || []).join(", "));
-}).catch(() => { }).finally(loadHeroes);
+}).catch(() => { }).finally(() => loadFeatures().finally(loadHeroes));
 pollGame();
 $("search").focus();
 </script>

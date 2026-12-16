@@ -1,6 +1,7 @@
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Items;
 using Dota2Assistant.Core.State;
 
@@ -9,7 +10,7 @@ namespace Dota2Assistant.Api.Coach;
 /// <summary>
 /// Background loop for live tips. Every 2 seconds during a match it hands the latest game state, the draft and the
 /// current item suggestions to <see cref="LiveCoach"/>, which decides whether a tip is due. Tips appear on
-/// /coach/tips, in the overlay and on the Items tab. Turned off with Coach:LiveTips = false.
+/// /coach/tips, in the overlay and on the Items tab. Turned on and off with "Live tips" on the Settings tab.
 /// </summary>
 public sealed class LiveCoachService(
     LiveCoach coach,
@@ -20,7 +21,8 @@ public sealed class LiveCoachService(
     ItemSuggester items,
     DotaDataRepository data,
     TimeProvider clock,
-    ILogger<LiveCoachService> log) : BackgroundService
+    ILogger<LiveCoachService> log,
+    FeatureSwitches? features = null) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
 
@@ -29,12 +31,6 @@ public sealed class LiveCoachService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.LiveTips)
-        {
-            log.LogInformation("Live tips are off (Coach:LiveTips)");
-            return;
-        }
-
         using var timer = new PeriodicTimer(Every, clock);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -52,6 +48,8 @@ public sealed class LiveCoachService(
 
     private async Task StepAsync(CancellationToken ct)
     {
+        // Checked every step, so the switch on the Settings tab works without a restart. Null = always on (tests).
+        if (!(features?.IsOn(Feature.LiveTips) ?? options.LiveTips)) return;
         var state = game.Current;
         if (state is null || !data.IsLoaded) return;
         if (game.ReceivedAt is not { } at || clock.GetUtcNow() - at > MaxAge) return;

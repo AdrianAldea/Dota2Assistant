@@ -1,6 +1,7 @@
 using Dota2Assistant.Api.Data;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Features;
 
 namespace Dota2Assistant.Api.Endpoints;
 
@@ -12,9 +13,9 @@ public static class ProfileEndpoints
 
     public static void MapProfileEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/profile", (HeroPool pool, HeroPoolService service, DraftOptions options) => new
+        app.MapGet("/profile", (HeroPool pool, HeroPoolService service, DraftOptions options, FeatureSwitches features) => new
         {
-            enabled = options.UseHeroPool,
+            enabled = features.IsOn(Feature.HeroPool),
             accountId = service.AccountId,
             problem = service.Problem,
             comfortBonus = options.ComfortBonus,
@@ -23,8 +24,9 @@ public static class ProfileEndpoints
 
         // Fetches the pool now, for another account if steam_id is given.
         app.MapPost("/profile/refresh", async (ProfileRefreshRequest? request, HeroPoolService service, HeroPool pool,
-            DotaDataRepository data, CancellationToken ct) =>
+            DotaDataRepository data, FeatureSwitches features, CancellationToken ct) =>
         {
+            if (FeatureEndpoints.Off(features, Feature.HeroPool) is { } off) return off;
             if (!data.IsLoaded)
                 return Results.Problem("Hero data is still downloading. Check /data/status.", statusCode: StatusCodes.Status503ServiceUnavailable);
 

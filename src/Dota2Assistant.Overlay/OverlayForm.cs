@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Dota2Assistant.Core.Features;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -27,10 +30,12 @@ internal sealed class OverlayForm : Form
     readonly IntPtr iconHandle;
     readonly System.Windows.Forms.Timer topmostTimer = new() { Interval = 2000 };
     readonly System.Windows.Forms.Timer retryTimer = new() { Interval = 3000 };
+    // The screen readers follow the on/off switches on the assistant's Settings tab; checked every few seconds.
+    readonly System.Windows.Forms.Timer featureTimer = new() { Interval = 5000 };
     readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(2) };
     readonly HeroScreenWatcher heroWatcher;
     readonly ItemScreenWatcher itemWatcher;
-    ToolStripMenuItem showItem = null!, clickThroughItem = null!, opacityMenu = null!;
+    ToolStripMenuItem showItem = null!, clickThroughItem = null!, opacityMenu = null!, readHeroesItem = null!, readItemsItem = null!;
     bool webReady;
     // While you type a question the overlay takes the keyboard; this is the window (Dota) to give it back to.
     IntPtr askReturnTo;
@@ -80,8 +85,10 @@ internal sealed class OverlayForm : Form
                 Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
         };
         retryTimer.Tick += async (_, _) => await TryLoadOverlayAsync();
-        heroWatcher = new HeroScreenWatcher(settings) { Enabled = settings.ReadHeroesFromScreen };
-        itemWatcher = new ItemScreenWatcher(settings) { Enabled = settings.ReadItemsFromScreen };
+        // Both start off and are turned on by SyncFeaturesAsync once the assistant says the feature is on.
+        heroWatcher = new HeroScreenWatcher(settings);
+        itemWatcher = new ItemScreenWatcher(settings);
+        featureTimer.Tick += async (_, _) => await SyncFeaturesAsync();
     }
 
     // Never steal focus from the game, and stay out of the taskbar and Alt+Tab.
@@ -112,6 +119,8 @@ internal sealed class OverlayForm : Form
     {
         base.OnShown(e);
         topmostTimer.Start();
+        featureTimer.Start();
+        await SyncFeaturesAsync();
         try
         {
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(OverlaySettings.Folder, "WebView2"));
@@ -162,6 +171,7 @@ internal sealed class OverlayForm : Form
         tray.Dispose();
         topmostTimer.Dispose();
         retryTimer.Dispose();
+        featureTimer.Dispose();
         http.Dispose();
         heroWatcher.Dispose();
         itemWatcher.Dispose();
@@ -249,20 +259,43 @@ internal sealed class OverlayForm : Form
             ToolTipIcon.None);
     }
 
-    void SetReadHeroes(ToolStripMenuItem item)
+    // ---- feature switches (shared with the Settings tab on the draft page) ----
+
+    sealed record FeatureRow(string Key, bool On);
+    static readonly JsonSerializerOptions FeatureJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Reads the on/off switches from the assistant and starts or stops the two screen readers to match, so the
+    /// Settings tab and this tray menu always agree. While the assistant isn't reachable nothing changes.
+    /// </summary>
+    async Task SyncFeaturesAsync()
     {
-        item.Checked = !item.Checked;
-        settings = settings with { ReadHeroesFromScreen = item.Checked };
-        heroWatcher.Enabled = item.Checked;
-        settings.Save();
+        try
+        {
+            var rows = await http.GetFromJsonAsync<List<FeatureRow>>(settings.BaseUrl + "/features", FeatureJson);
+            if (rows is null) return;
+            var on = rows.ToDictionary(r => r.Key, r => r.On);
+            heroWatcher.Enabled = readHeroesItem.Checked = on.GetValueOrDefault(Feature.ScreenHeroes);
+            itemWatcher.Enabled = readItemsItem.Checked = on.GetValueOrDefault(Feature.ScreenItems);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or UriFormatException)
+        {
+            // The assistant isn't running yet. Try again on the next tick.
+        }
     }
 
-    void SetReadItems(ToolStripMenuItem item)
+    /// <summary>The tray menu's checkboxes change the switch on the assistant, then sync from it.</summary>
+    async Task ToggleFeatureAsync(string key, ToolStripMenuItem item)
     {
-        item.Checked = !item.Checked;
-        settings = settings with { ReadItemsFromScreen = item.Checked };
-        itemWatcher.Enabled = item.Checked;
-        settings.Save();
+        try
+        {
+            using var _ = await http.PutAsJsonAsync($"{settings.BaseUrl}/features/{key}", new { on = !item.Checked }, FeatureJson);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException)
+        {
+            tray.ShowBalloonTip(1500, "Dota2Assistant Overlay", "The assistant isn't running, so this can't be changed now.", ToolTipIcon.None);
+        }
+        await SyncFeaturesAsync();
     }
 
     void SetOpacity(double opacity)
@@ -327,6 +360,8 @@ internal sealed class OverlayForm : Form
         showItem = new ToolStripMenuItem($"Show overlay ({ShowKeys})", null, (_, _) => SetOverlayVisible(!Visible)) { Checked = true };
         clickThroughItem = new ToolStripMenuItem($"Click-through ({ClickThroughKeys})", null, (_, _) => SetClickThrough(!settings.ClickThrough)) { Checked = settings.ClickThrough };
         opacityMenu = new ToolStripMenuItem("Opacity");
+        readHeroesItem = new ToolStripMenuItem("Recognize heroes on screen", null, async (_, _) => await ToggleFeatureAsync(Feature.ScreenHeroes, readHeroesItem));
+        readItemsItem = new ToolStripMenuItem("Read enemy items on screen", null, async (_, _) => await ToggleFeatureAsync(Feature.ScreenItems, readItemsItem));
         foreach (var v in new[] { 1.0, 0.9, 0.75, 0.6, 0.45 })
             opacityMenu.DropDownItems.Add(new ToolStripMenuItem($"{v * 100:0}%", null, (_, _) => SetOpacity(v)) { Tag = v });
 
@@ -336,8 +371,8 @@ internal sealed class OverlayForm : Form
             clickThroughItem,
             new ToolStripMenuItem($"Ask the coach ({AskKeys})", null, (_, _) => BeginAsk()),
             opacityMenu,
-            new ToolStripMenuItem("Recognize heroes on screen", null, (item, _) => SetReadHeroes((ToolStripMenuItem)item!)) { Checked = settings.ReadHeroesFromScreen },
-            new ToolStripMenuItem("Read enemy items on screen", null, (item, _) => SetReadItems((ToolStripMenuItem)item!)) { Checked = settings.ReadItemsFromScreen },
+            readHeroesItem,
+            readItemsItem,
             new ToolStripSeparator(),
             new ToolStripMenuItem("Open draft page", null, (_, _) => OpenInBrowser(settings.BaseUrl)),
             new ToolStripMenuItem("Reload", null, async (_, _) => await TryLoadOverlayAsync()),
