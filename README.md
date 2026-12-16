@@ -27,7 +27,7 @@ It reads the game only through Valve's official **Game State Integration (GSI)**
 8. [Optional: your heroes and the AI coach](#step-8-optional-your-heroes-and-the-ai-coach)
 
 **Part 2: Use it in every match**
-- [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [After the game](#after-the-game)
+- [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [Your hero pool](#your-hero-pool) · [After the game](#after-the-game)
 
 **Part 3: Reference**
 - [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
@@ -146,7 +146,7 @@ You can also run the overlay without building the .exe: `dotnet run --project sr
 
 ## Step 8: Optional: your heroes and the AI coach
 
-**Your heroes.** Heroes you play well get a small bonus in pick suggestions and a ★. Type them in the **Your heroes** box on the draft page (for example `Axe, Lion, Juggernaut`); your browser remembers them. To make them the default everywhere, including the overlay, set them in `src/Dota2Assistant.Api/appsettings.json`:
+**Your heroes.** Heroes you play well get a small bonus in pick suggestions and a ★. The assistant finds them by itself: it reads your Steam id from Dota 2 and gets your most played heroes from OpenDota (see [Your hero pool](#your-hero-pool)). You can also add heroes by hand: type them in the **Your heroes** box on the draft page (for example `Axe, Lion, Juggernaut`); your browser remembers them. To make them the default everywhere, including the overlay, set them in `src/Dota2Assistant.Api/appsettings.json`:
 
 ```json
 "Draft": {
@@ -285,6 +285,16 @@ While you play:
 
 If a hero was recognized wrong, fix it on the draft page. Your change stays until a new hero shows up on screen.
 
+## Your hero pool
+
+The **Profile** tab of the draft page shows your most played heroes from the last 180 days, with games, win rate and the bonus each one gets in the pick list. The assistant builds it from [OpenDota](https://www.opendota.com/) once a day, using the Steam id Dota 2 reports when you start a game. To see it before that, type your Steam id (or the number in your Dotabuff or OpenDota link) and click **Refresh**. **Expose Public Match Data** must be on in Dota 2 (Settings → Options → Social), or OpenDota sees no games.
+
+The pick bonus grows with games (full after 30) and with your win rate on the hero (60% gets the full bonus, a poor record gets a quarter). Heroes with fewer than 5 games are left out, and heroes you haven't played for 3 months count half. Heroes you type in yourself always get the full bonus.
+
+**What am I good at?** asks the coach to read your pool: which roles you're strongest at, heroes to play more or less, a gap in your pool with 1 or 2 heroes to fill it, and one habit to work on.
+
+The pool is saved in `%LOCALAPPDATA%\Dota2Assistant\hero-pool.json`. Set `Draft:UseHeroPool` to `false` to turn it off.
+
 ## After the game
 
 **Your match review.** A few minutes after the game, the coach reviews it by itself and saves it to the **Reviews** tab of the draft page. It gives 3 to 5 lines like *"Problem: Lion killed you 5 times. Fix: buy Black King Bar before 20 minutes."*, ordered by how much they cost the game. It also reads your earlier reviews, and adds a **Habit:** line when the same problem keeps coming back.
@@ -398,7 +408,10 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `OpenDota:RefreshAfter` | `1.00:00:00` | How old the cached data may get (1 day). |
 | `OpenDota:CachePath` | empty | Cache file. Empty = `%LOCALAPPDATA%\Dota2Assistant\dota-data.json`. |
 | `Draft:ComfortHeroes` | `[]` | Your heroes, for example `["Axe", "Lion"]`. |
-| `Draft:ComfortBonus` | `0.03` | Bonus for your heroes (+3%). |
+| `Draft:ComfortBonus` | `0.03` | Bonus for your heroes (+3%). Heroes from your hero pool get a share of it. |
+| `Draft:UseHeroPool` | `true` | Use your most played heroes from OpenDota as your heroes. |
+| `Draft:SteamId` | empty | Your Steam id or account id, for the hero pool. Empty = read it from Dota 2. |
+| `Draft:HeroPoolDays` | `180` | How many days of games the hero pool looks at. |
 | `Draft:StrengthWeight` | `0.5` | How much patch strength counts compared to counters. |
 | `Draft:PriorGames` | `40` | How much to distrust matchups with few games. |
 | `Coach:Provider` | `Ollama` | Which AI the coach uses: `Ollama` (free, local) or `Claude` (needs an API key). |
@@ -442,8 +455,10 @@ overlay: hero bar on screen ──(all ten heroes)──────────
 ```
 score = Σ over enemies (win rate vs enemy − the hero's usual win rate)   ← counters
       + 0.5 × (public win rate − 50%)                                     ← strength in the patch
-      + 3% if it's one of your heroes
+      + 3% × comfort weight                                                ← your heroes
 ```
+
+The comfort weight is 1 for heroes you typed in, and for heroes from your [hero pool](#your-hero-pool) it depends on how much and how well you play them.
 
 Subtracting the hero's usual win rate separates "good against these enemies" from "strong in general". Matchups with few games are pulled toward the hero's average (`PriorGames`), so 8 wins out of 10 games doesn't beat 260 out of 400. The matchup data comes from OpenDota's high-level matches, usually a few hundred games per pair.
 
@@ -489,6 +504,9 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | POST | `/coach/why/item` | Why an item is suggested. Body `{"item":"black_king_bar"}`; hero and enemies default to the live game and draft |
 | GET | `/coach/tips` | Live tips given in this match, and the Roshan kills seen |
 | POST | `/coach/plan` | Game plan. Body `{"hero":"Monkey King","enemies":["Shadow Fiend"],"allies":[]}`; leave fields out to use your hero from Dota 2 and the saved draft |
+| GET | `/profile` | Your hero pool: most played heroes, games, win rate and pick bonus |
+| POST | `/profile/refresh` | Get the hero pool from OpenDota now. Body `{"steam_id":"76561198012345678"}`, or empty for yours |
+| POST | `/coach/profile` | The coach's read of your hero pool: strengths by role and heroes to add |
 | GET | `/detect/status` | What automatic enemy detection last saw |
 
 ---
@@ -552,7 +570,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile.
 
 ## License
 

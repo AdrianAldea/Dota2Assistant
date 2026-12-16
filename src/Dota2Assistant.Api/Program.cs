@@ -42,6 +42,10 @@ builder.Services.AddHostedService<DotaDataRefreshService>();
 
 // Step 3: pick suggestions
 builder.Services.AddSingleton(builder.Configuration.GetSection(DraftOptions.Section).Get<DraftOptions>() ?? new());
+// Your hero pool from OpenDota, used as automatic comfort heroes.
+builder.Services.AddSingleton(new HeroPool(HeroPool.DefaultPath()));
+builder.Services.AddSingleton<HeroPoolService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HeroPoolService>());
 builder.Services.AddSingleton<PickSuggester>();
 builder.Services.AddSingleton<CurrentDraft>();
 
@@ -107,6 +111,7 @@ app.MapGet("/health", () => Results.Ok(new { service = "Dota2Assistant", status 
 app.MapGsiEndpoints(expectedToken);
 app.MapDataEndpoints();
 app.MapDraftEndpoints();
+app.MapProfileEndpoints();
 app.MapItemEndpoints();
 app.MapCoachEndpoints();
 app.MapDetectionEndpoints();

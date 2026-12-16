@@ -107,3 +107,15 @@ Content-Type: application/json
 
 ### The coach's top 3 items for the live game (202 while it thinks; call again)
 GET {{host}}/coach/items/smart
+
+### Your hero pool (most played heroes from OpenDota)
+GET {{host}}/profile
+
+### Get the hero pool from OpenDota now (empty body = your Steam id from settings or Dota 2)
+POST {{host}}/profile/refresh
+Content-Type: application/json
+
+{ "steam_id": "76561198012345678" }
+
+### The coach's read of your hero pool
+POST {{host}}/coach/profile

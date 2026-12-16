@@ -216,6 +216,20 @@ public static class CoachEndpoints
         });
 
         // Your match reviews, newest first, and the matches still waiting for OpenDota.
+        // The coach's read of your hero pool: strengths by role, heroes to play more or less, and a gap to fill.
+        // Uses the stronger model; cached until the pool changes (it refreshes once a day).
+        app.MapPost("/coach/profile", async (HeroPool pool, DotaDataRepository data, ICoachLlm coach,
+            ILogger<ICoachLlm> log, CancellationToken ct) =>
+        {
+            if (Unavailable(data, coach) is { } problem) return problem;
+            if (pool.Current is not { Heroes.Count: > 0 } profile)
+                return Results.NotFound(new { message = "No hero pool yet. Open the Profile tab and refresh it first." });
+
+            // The pool's own update time, not now: "last played 3 days ago" must not change the prompt every day it's asked.
+            return await AskAsync(coach, HeroPoolPrompts.ForProfile(profile, profile.UpdatedAt), log, ct,
+                HeroPoolPrompts.System, coach.Smart);
+        });
+
         app.MapGet("/coach/reviews", async (ReviewStore store, PostMatchReviewService auto, CancellationToken ct) => new
         {
             pending = auto.Pending.Select(p => new { p.Target.MatchId, p.Status, p.EndedAt }),

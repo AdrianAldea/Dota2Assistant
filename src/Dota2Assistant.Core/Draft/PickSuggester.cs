@@ -20,6 +20,21 @@ public sealed class DraftOptions
     /// With 40, a matchup needs about 40 games before its own win rate counts half.
     /// </summary>
     public int PriorGames { get; set; } = 40;
+
+    /// <summary>
+    /// Uses your most played heroes from OpenDota as comfort heroes, weighted by how much and how well you play them.
+    /// Heroes in <see cref="ComfortHeroes"/> always get the full bonus on top.
+    /// </summary>
+    public bool UseHeroPool { get; set; } = true;
+
+    /// <summary>
+    /// Your Steam id or account id, for the hero pool. Leave empty to take it from Dota 2 when a game starts.
+    /// Your Dota profile needs "Expose Public Match Data" turned on for OpenDota to see your games.
+    /// </summary>
+    public string? SteamId { get; set; }
+
+    /// <summary>How many days of games the hero pool looks at.</summary>
+    public int HeroPoolDays { get; set; } = 180;
 }
 
 public sealed record DraftRequest
@@ -29,7 +44,7 @@ public sealed record DraftRequest
     public List<string> Allies { get; init; } = [];
     public List<string> Banned { get; init; } = [];
 
-    /// <summary>Overrides the configured comfort heroes when not empty.</summary>
+    /// <summary>Your heroes typed on the page. Replaces Draft:ComfortHeroes when not empty; the hero pool still counts.</summary>
     public List<string> ComfortHeroes { get; init; } = [];
 
     /// <summary>Optional OpenDota role filter: Carry, Support, Nuker, Disabler, Initiator, Durable, Escape, Pusher.</summary>
@@ -63,12 +78,12 @@ public sealed record EnemyMatchup(string Enemy, int Games, double WinRate, doubl
 ///
 /// score = Σ over enemies (shrunk win rate vs enemy − hero's average matchup win rate)
 ///       + StrengthWeight × (public win rate − 50%)
-///       + ComfortBonus if it's one of your heroes
+///       + ComfortBonus × comfort weight (1 for heroes you listed, the hero pool weight for heroes you play, else 0)
 ///
 /// Subtracting the hero's own average isolates "is this hero good against THESE enemies"
 /// from "is this hero strong in general", which is scored separately.
 /// </summary>
-public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
+public sealed class PickSuggester(DotaDataRepository data, DraftOptions options, HeroPool? pool = null)
 {
     public DraftSuggestion Suggest(DraftRequest request)
     {
@@ -76,8 +91,7 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
         var enemies = ResolveAll(request.Enemies, unknown);
         var allies = ResolveAll(request.Allies, unknown);
         var banned = ResolveAll(request.Banned, unknown);
-        var comfort = ResolveAll(request.ComfortHeroes.Count > 0 ? request.ComfortHeroes : options.ComfortHeroes, unknown)
-            .Select(h => h.Id).ToHashSet();
+        var comfort = ComfortWeights(request, unknown);
 
         var unavailable = enemies.Concat(allies).Concat(banned).Select(h => h.Id).ToHashSet();
 
@@ -85,7 +99,7 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
             .Where(h => !unavailable.Contains(h.Id))
             .Where(h => string.IsNullOrWhiteSpace(request.Role) ||
                         h.Roles.Contains(request.Role.Trim(), StringComparer.OrdinalIgnoreCase))
-            .Select(h => Score(h, enemies, comfort.Contains(h.Id)))
+            .Select(h => Score(h, enemies, comfort.GetValueOrDefault(h.Id)))
             .OrderByDescending(c => c.Score)
             .Take(Math.Clamp(request.Top, 1, 50))
             .ToList();
@@ -94,9 +108,26 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
     }
 
     /// <summary>How <paramref name="hero"/> does against these enemies, using the same numbers as the pick list.</summary>
-    public PickCandidate Evaluate(Hero hero, IReadOnlyList<Hero> enemies) => Score(hero, enemies, isComfort: false);
+    public PickCandidate Evaluate(Hero hero, IReadOnlyList<Hero> enemies) => Score(hero, enemies, comfort: 0);
 
-    private PickCandidate Score(Hero hero, IReadOnlyList<Hero> enemies, bool isComfort)
+    /// <summary>
+    /// Hero id → share of the comfort bonus. Heroes from your OpenDota hero pool get their pool weight.
+    /// Heroes you typed in get the full bonus: the page's own list if it sent one, else the list in appsettings.json.
+    /// </summary>
+    private Dictionary<int, double> ComfortWeights(DraftRequest request, List<string> unknown)
+    {
+        var weights = new Dictionary<int, double>();
+        if (options.UseHeroPool && pool?.Current is { } profile)
+            foreach (var h in profile.Heroes)
+                weights[h.HeroId] = h.Weight;
+
+        var typed = request.ComfortHeroes.Count > 0 ? request.ComfortHeroes : options.ComfortHeroes;
+        foreach (var h in ResolveAll(typed, unknown))
+            weights[h.Id] = Math.Max(1.0, weights.GetValueOrDefault(h.Id));
+        return weights;
+    }
+
+    private PickCandidate Score(Hero hero, IReadOnlyList<Hero> enemies, double comfort)
     {
         var matchups = data.GetMatchups(hero.Id);
         var average = AverageWinRate(matchups);
@@ -113,9 +144,11 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
 
         var counter = vs.Sum(v => v.Advantage);
         var strength = hero.PubPicks == 0 ? 0 : options.StrengthWeight * (hero.PubWinRate - 0.5);
-        var score = counter + strength + (isComfort ? options.ComfortBonus : 0);
+        var score = counter + strength + options.ComfortBonus * comfort;
+        var isComfort = comfort > 0;
 
-        return new PickCandidate(Ref(hero), score, counter, strength, isComfort, vs, Explain(vs, strength, isComfort));
+        return new PickCandidate(Ref(hero), score, counter, strength, isComfort, vs,
+            Explain(vs, strength, isComfort, isComfort && options.UseHeroPool ? pool?.Get(hero.Id) : null));
     }
 
     private static double AverageWinRate(IReadOnlyList<Matchup> matchups)
@@ -124,7 +157,7 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
         return games == 0 ? 0.5 : (double)matchups.Sum(m => m.Wins) / games;
     }
 
-    private static string Explain(List<EnemyMatchup> vs, double strength, bool isComfort)
+    private static string Explain(List<EnemyMatchup> vs, double strength, bool isComfort, PoolHero? mine)
     {
         var parts = new List<string>();
 
@@ -139,7 +172,9 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
         if (Math.Abs(strength) >= 0.005)
             parts.Add(strength > 0 ? "strong in the current patch" : "below average this patch");
 
-        if (isComfort)
+        if (mine is not null)
+            parts.Add($"your hero: {mine.Games} games, {mine.WinRate * 100:0}% won");
+        else if (isComfort)
             parts.Add("one of your heroes");
 
         return parts.Count == 0 ? "no strong signal either way" : string.Join("; ", parts);
