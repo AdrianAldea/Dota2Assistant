@@ -104,3 +104,6 @@ POST {{host}}/coach/ask
 Content-Type: application/json
 
 { "question": "What should I buy next?" }
+
+### The coach's top 3 items for the live game (202 while it thinks; call again)
+GET {{host}}/coach/items/smart

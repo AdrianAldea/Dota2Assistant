@@ -83,6 +83,65 @@ public static class CoachEndpoints
             }),
         });
 
+        // The coach's top 3 next items for this exact game, chosen from the rule-based list.
+        // The first call for a situation returns 202 (pending) at once and asks the model in the background,
+        // so the overlay never waits; it shows the rules' list until the coach's answer is ready.
+        app.MapGet("/coach/items/smart", (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
+            CurrentDraft draft, ICoachLlm coach, CoachOptions options) =>
+        {
+            if (!options.SmartItems)
+                return Results.NotFound(new { message = "Turned off (Coach:SmartItems)." });
+            if (Unavailable(data, coach) is { } problem) return problem;
+            var state = game.Current;
+            if (string.IsNullOrEmpty(state?.Hero?.Name))
+                return Results.NotFound(new { message = "No hero yet. Pick a hero in Dota 2 first." });
+
+            var gold = state.Player?.Gold ?? 0;
+            var request = new ItemRequest
+            {
+                Hero = state.Hero.Name,
+                // Rounded down to 1,000: the ranking only changes with big gold swings, so the cache answers in between.
+                Gold = gold / 1000 * 1000,
+                GameTime = state.Map?.ClockTime ?? 0,
+                OwnedItems = state.Items?.Values.Where(i => !i.IsEmpty).Select(i => i.Name!).ToList() ?? [],
+                Enemies = draft.State.Enemies,
+                Top = SmartItems.Candidates,
+            };
+            if (suggester.Suggest(request) is not { Items.Count: > 0 } suggestions)
+                return Results.NotFound(new { message = "No item suggestions right now." });
+
+            // Facts without exact clock, gold, K/D/A or health: those change every second and would defeat the cache.
+            // The clock goes in 5-minute steps; level, items owned and enemies are what decide the ranking.
+            var facts = GameQuestion.Facts(
+                state with { Map = state.Map is null ? null : new() { ClockTime = (state.Map.ClockTime ?? 0) / 300 * 300 }, Player = null,
+                             Hero = state.Hero with { HealthPercent = null } },
+                suggestions with { Items = [] }, [], [], [], name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""));
+            var prompt = SmartItems.Prompt(facts, suggestions.Items);
+
+            var task = Cached(coach, SmartItems.System, prompt, coach.Fast);
+            if (!task.IsCompleted)
+                return Results.Accepted(value: new { pending = true });
+            if (!task.IsCompletedSuccessfully)
+                return Results.Problem($"{coach.Provider} request failed: {task.Exception?.GetBaseException().Message}",
+                    statusCode: StatusCodes.Status502BadGateway);
+
+            // Affordability uses the exact gold, not the rounded one.
+            var picks = SmartItems.Parse(task.Result, suggestions.Items);
+            return Results.Ok(new
+            {
+                model = coach.Fast.Model,
+                items = picks.Select(p => new
+                {
+                    p.Item.Key,
+                    p.Item.Name,
+                    p.Item.Cost,
+                    p.Item.RemainingCost,
+                    CanAfford = p.Item.RemainingCost <= gold,
+                    p.Reason,
+                }),
+            });
+        });
+
         // A question during the match (overlay hotkey or the Items tab), answered from the live game.
         app.MapPost("/coach/ask", async (AskRequest request, ItemSuggester suggester, DotaDataRepository data,
             GameStateStore game, CurrentDraft draft, LiveCoach live, LiveTipFeed tips,
@@ -252,6 +311,20 @@ public static class CoachEndpoints
 
     /// <summary>One answer from the coach. Cached = answered from memory without asking the model again.</summary>
     public sealed record CoachAnswer(string Text, string Model, bool Cached);
+
+    /// <summary>
+    /// The cached or running answer for this prompt, starting it when there is none. Unlike AskAsync it never waits,
+    /// for callers that poll. A failed answer is dropped from the cache once it has been seen, so the next poll retries.
+    /// </summary>
+    private static Task<string> Cached(ICoachLlm coach, string system, string prompt, LlmCall call)
+    {
+        var key = call.Model + "\n" + system + "\n" + prompt;
+        if (Cache.Count >= MaxCacheEntries) Cache.Clear();
+        var task = Cache.GetOrAdd(key, _ => coach.AskAsync(system, prompt, CancellationToken.None, call));
+        if (task.IsFaulted || task.IsCanceled)
+            Cache.TryRemove(new KeyValuePair<string, Task<string>>(key, task));
+        return task;
+    }
 
     /// <summary>Returns an error to show on the page when the coach can't answer yet, or null when it can.</summary>
     private static IResult? Unavailable(DotaDataRepository data, ICoachLlm coach)

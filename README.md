@@ -249,7 +249,8 @@ When the game starts, the draft page switches to the **Items** tab and the overl
    - what each costs **after the components you already have**;
    - **BUY NOW** / **BUY** if you can afford it, otherwise how much gold you still need.
 3. Items you already have, and the parts they're built from, are never suggested.
-4. Optional: click **Ask the coach what to buy** on the draft page for a short tip, or **Why?** next to an item to learn what it does against these enemies.
+4. **The coach's top 3.** The coach also re-ranks that list for your exact game (your items, level, the stage of the game and what the enemies bring) and picks the 3 best, each with a short reason. They're marked ★ in the overlay and shown as **Coach's top 3 for this game** on the Items tab. The coach can only choose from the assistant's own list, so it never invents items or prices. Its first answer for a situation takes a few seconds; until then you see the normal list. Turn it off with `Coach:SmartItems` = `false`.
+5. Optional: click **Ask the coach what to buy** on the draft page for a short tip, or **Why?** next to an item to learn what it does against these enemies.
 
 ### Ask the coach a question
 
@@ -403,6 +404,7 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `Coach:Provider` | `Ollama` | Which AI the coach uses: `Ollama` (free, local) or `Claude` (needs an API key). |
 | `Coach:LiveTips` | `true` | Short tips during the match at key moments. |
 | `Coach:AutoReview` | `true` | Review each match by itself after it ends. |
+| `Coach:SmartItems` | `true` | The coach re-ranks the item suggestions for your game (★ in the overlay). |
 | `Coach:TipIntervalSeconds` | `120` | At least this long between two tips. Urgent tips (deaths, Roshan) may come after a third of it. |
 | `Ollama:BaseUrl` | `http://localhost:11434/` | Where Ollama runs. |
 | `Ollama:Model` | `qwen3:8b` | Local model for tips. Download it with `ollama pull`. |
@@ -481,6 +483,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/coach/items` | The coach's item advice for the live game |
 | GET | `/coach/reviews` | Saved match reviews, newest first, and matches still waiting for OpenDota |
 | POST | `/coach/review` | Review a match now. Body `{"match_id": 8123456789, "hero": "Axe"}`, or empty for your last match |
+| GET | `/coach/items/smart` | The coach's top 3 items for the live game. `202` while it is thinking |
 | POST | `/coach/ask` | A question about the live game. Body `{"question":"what should I buy next?"}` |
 | POST | `/coach/why/pick` | Why a hero is suggested. Body `{"hero":"Necrophos","enemies":["Anti-Mage"]}` |
 | POST | `/coach/why/item` | Why an item is suggested. Body `{"item":"black_king_bar"}`; hero and enemies default to the live game and draft |
@@ -549,7 +552,7 @@ src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForm
 tests/Dota2Assistant.Core.Tests        xUnit tests
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds.
 
 ## License
 

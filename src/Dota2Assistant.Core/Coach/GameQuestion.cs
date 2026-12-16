@@ -36,9 +36,14 @@ public static class GameQuestion
         facts.Add($"I'm playing {hero}, level {state.Hero.Level}. Game clock {LiveTipRules.Clock(clock)}" +
                   (state.Map?.Daytime == false ? ", night." : "."));
 
+        // Only the parts Dota sent: in some states the player section is partly empty.
         var p = state.Player;
-        if (p is not null)
-            facts.Add($"K/D/A {p.Kills}/{p.Deaths}/{p.Assists}, last hits {p.LastHits}, GPM {p.Gpm}, gold {p.Gold}.");
+        var parts = new List<string>();
+        if (p?.Kills is not null) parts.Add($"K/D/A {p.Kills}/{p.Deaths}/{p.Assists}");
+        if (p?.LastHits is not null) parts.Add($"last hits {p.LastHits}");
+        if (p?.Gpm is not null) parts.Add($"GPM {p.Gpm}");
+        if (p?.Gold is not null) parts.Add($"gold {p.Gold}");
+        if (parts.Count > 0) facts.Add(string.Join(", ", parts) + ".");
 
         if (state.Hero.Alive == false)
             facts.Add($"I'm dead, respawning in {state.Hero.RespawnSeconds} seconds. Buyback costs {state.Hero.BuybackCost}.");
