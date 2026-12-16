@@ -93,7 +93,10 @@ public sealed class PickSuggester(DotaDataRepository data, DraftOptions options)
         return new DraftSuggestion(enemies.Select(Ref).ToList(), allies.Select(Ref).ToList(), unknown, picks);
     }
 
-    private PickCandidate Score(Hero hero, List<Hero> enemies, bool isComfort)
+    /// <summary>How <paramref name="hero"/> does against these enemies, using the same numbers as the pick list.</summary>
+    public PickCandidate Evaluate(Hero hero, IReadOnlyList<Hero> enemies) => Score(hero, enemies, isComfort: false);
+
+    private PickCandidate Score(Hero hero, IReadOnlyList<Hero> enemies, bool isComfort)
     {
         var matchups = data.GetMatchups(hero.Id);
         var average = AverageWinRate(matchups);

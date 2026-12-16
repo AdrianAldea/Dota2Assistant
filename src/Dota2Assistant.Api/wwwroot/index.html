@@ -96,6 +96,8 @@
   .coach .answer.err { background: #2c1a1a; border-color: #5a3030; color: #e5b3b3; }
   .coach .answer small { display: block; margin-top: 6px; color: var(--muted); font-size: 11px; }
   .buy { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; color: #0e1116; background: var(--accent); border-radius: 4px; padding: 0 6px; }
+  .plan .section { margin-bottom: 8px; }
+  .plan .section b { color: var(--accent); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
   .warn-box { color: var(--accent); font-size: 12px; margin-bottom: 8px; }
 </style>
 </head>
@@ -131,6 +133,7 @@
     <div class="tabs">
       <button class="tab active" data-tab="picks">Picks</button>
       <button class="tab" data-tab="items">Items</button>
+      <button class="tab" data-tab="plan">Game plan</button>
     </div>
     <div class="panel active" id="panel-picks">
     <div class="controls">
@@ -146,12 +149,21 @@
       </label>
     </div>
     <div id="unknown" class="warn-box"></div>
-    <div class="coach" id="coach-picks"><button data-coach="draft">Ask Claude which to pick</button></div>
+    <div class="coach" id="coach-picks"><button data-coach="draft">Ask the coach which to pick</button></div>
     <div id="picks"><div class="empty">Add enemy heroes to get suggestions.</div></div>
     </div>
     <div class="panel" id="panel-items">
-      <div class="coach" id="coach-items"><button data-coach="items">Ask Claude what to buy</button></div>
+      <div class="coach" id="coach-items"><button data-coach="items">Ask the coach what to buy</button></div>
       <div id="items"><div class="empty">Waiting for your hero from Dota 2…</div></div>
+    </div>
+    <div class="panel" id="panel-plan">
+      <div class="controls">
+        <label>Your hero
+          <select id="planHero"><option value="">From Dota 2</option></select>
+        </label>
+      </div>
+      <p class="hint">Uses the enemies and teammates from the draft. Best once all picks are in.</p>
+      <div class="coach plan" id="coach-plan"><button id="planBtn">Get game plan</button></div>
     </div>
   </section>
 </main>
@@ -205,6 +217,9 @@ async function loadHeroes() {
     for (const k of ORDER) state.draft[k] = (server[k] || []).map(Number).filter(id => state.byId.has(id));
     adoptedAt = server.updated_at;
   }
+
+  $("planHero").insertAdjacentHTML("beforeend",
+    state.heroes.map(h => `<option value="${h.id}">${esc(h.localized_name)}</option>`).join(""));
 
   renderGrid();
   renderDraft();
@@ -343,7 +358,7 @@ async function pollDetectedDraft() {
 }
 pollDetectedDraft();
 
-// ---- Ask Claude (only on click, so it costs nothing while idle) ----
+// ---- Ask the coach (only on click, so it costs nothing while idle) ----
 async function askCoach(kind) {
   const box = $("coach-" + (kind === "draft" ? "picks" : "items"));
   const btn = box.querySelector("button");
@@ -368,6 +383,30 @@ async function askCoach(kind) {
   } finally { btn.disabled = false; btn.textContent = label; }
 }
 document.querySelectorAll("[data-coach]").forEach(b => b.addEventListener("click", () => askCoach(b.dataset.coach)));
+
+// ---- Game plan tab (stronger model, only on click) ----
+async function askPlan() {
+  const box = $("coach-plan"), btn = $("planBtn");
+  box.querySelector(".answer")?.remove();
+  btn.disabled = true; btn.textContent = "Thinking… (up to a minute)";
+  try {
+    const d = state.draft;
+    const res = await fetch("/coach/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      hero: $("planHero").value || null, enemies: d.enemies.map(String), allies: d.allies.map(String) }) });
+    const body = await res.json().catch(() => ({}));
+    const div = document.createElement("div");
+    div.className = "answer" + (res.ok ? "" : " err");
+    if (res.ok) {
+      div.innerHTML = `<div class="reason">${esc(body.hero)} vs ${esc(body.enemies.join(", "))}</div>` +
+        body.sections.map(s => `<div class="section">${s.label ? `<b>${esc(s.label)}</b>` : ""}${esc(s.text)}</div>`).join("") +
+        `<small>${esc(body.model)}${body.cached ? " · cached" : ""}</small>`;
+    } else {
+      div.textContent = body.detail || body.message || `Request failed (${res.status})`;
+    }
+    box.append(div);
+  } finally { btn.disabled = false; btn.textContent = "Get game plan"; }
+}
+$("planBtn").addEventListener("click", askPlan);
 
 // ---- Items tab ----
 function showTab(name) {
@@ -427,6 +466,7 @@ async function pollGame() {
       if (g.map?.game_state !== lastPhase) {
         if (playing && hero) showTab("items");
         if (drafting) showTab("picks");
+        if (g.map?.game_state === "DOTA_GAMERULES_STATE_STRATEGY_TIME") showTab("plan");
         lastPhase = g.map?.game_state;
       }
     }

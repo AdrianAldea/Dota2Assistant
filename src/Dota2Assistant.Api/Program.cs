@@ -47,14 +47,20 @@ builder.Services.AddSingleton<CurrentDraft>();
 // Step 4: item suggestions
 builder.Services.AddSingleton<ItemSuggester>();
 
-// Step 5: Claude explanations (optional, needs an Anthropic API key)
+// Step 5: AI coach. A free local Ollama model by default, or Claude with an Anthropic API key.
+var coachOptions = builder.Configuration.GetSection(CoachOptions.Section).Get<CoachOptions>() ?? new();
 var claudeOptions = builder.Configuration.GetSection(ClaudeOptions.Section).Get<ClaudeOptions>() ?? new();
 if (string.IsNullOrWhiteSpace(claudeOptions.ApiKey))
     claudeOptions.ApiKey = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
+var ollamaOptions = builder.Configuration.GetSection(OllamaOptions.Section).Get<OllamaOptions>() ?? new();
+builder.Services.AddSingleton(coachOptions);
 builder.Services.AddSingleton(claudeOptions);
-builder.Services.AddSingleton(new ClaudeClient(
-    new HttpClient { BaseAddress = new Uri(claudeOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(30) },
-    claudeOptions));
+builder.Services.AddSingleton(ollamaOptions);
+// The game plan thinks longer, and a local model may first have to load into video memory, so allow more than 30 seconds.
+builder.Services.AddSingleton<ICoachLlm>(coachOptions.UseClaude
+    ? new ClaudeClient(new HttpClient { BaseAddress = new Uri(claudeOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(90) }, claudeOptions)
+    : new OllamaClient(new HttpClient { BaseAddress = new Uri(ollamaOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(180) }, ollamaOptions));
+builder.Services.AddSingleton<GamePlanBuilder>();
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {

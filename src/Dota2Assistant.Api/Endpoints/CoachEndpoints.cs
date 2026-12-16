@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
@@ -8,34 +9,42 @@ using Dota2Assistant.Core.State;
 namespace Dota2Assistant.Api.Endpoints;
 
 /// <summary>
-/// Claude-written explanations of the suggestions. Only called when you click "Ask Claude",
-/// and identical questions are answered from a small in-memory cache, so it costs almost nothing.
+/// AI-written explanations of the suggestions, from a local Ollama model or Claude. Only called when you click "Ask the coach",
+/// The game plan is the exception: the overlay asks for it by itself during strategy time.
+/// Identical questions are answered from a small in-memory cache, so repeated questions are instant and free.
 /// </summary>
 public static class CoachEndpoints
 {
-    private static readonly ConcurrentDictionary<string, string> Cache = new();
+    // Keyed by model + prompt. Holds the running request too, so the overlay polling every 2 seconds never starts a second one.
+    private static readonly ConcurrentDictionary<string, Task<string>> Cache = new();
     private const int MaxCacheEntries = 200;
 
     public static void MapCoachEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/coach/status", (ClaudeClient claude) => new { configured = claude.IsConfigured, model = claude.Model });
+        app.MapGet("/coach/status", (ICoachLlm coach) => new
+        {
+            provider = coach.Provider,
+            configured = coach.IsConfigured,
+            model = coach.Fast.Model,
+            plan_model = coach.Smart.Model,
+        });
 
         app.MapPost("/coach/draft", async (DraftRequest request, PickSuggester suggester, DotaDataRepository data,
-            ClaudeClient claude, ILogger<ClaudeClient> log, CancellationToken ct) =>
+            ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
-            if (Unavailable(data, claude) is { } problem) return problem;
+            if (Unavailable(data, coach) is { } problem) return problem;
 
             var suggestion = suggester.Suggest(request with { Top = 5 });
             if (suggestion.Enemies.Count == 0)
                 return Results.BadRequest(new { message = "Add at least one enemy hero first." });
 
-            return await AskAsync(claude, CoachPrompts.ForDraft(suggestion), log, ct);
+            return await AskAsync(coach, CoachPrompts.ForDraft(suggestion), log, ct);
         });
 
         app.MapGet("/coach/items", async (ItemSuggester suggester, DotaDataRepository data, GameStateStore game,
-            CurrentDraft draft, ClaudeClient claude, ILogger<ClaudeClient> log, CancellationToken ct) =>
+            CurrentDraft draft, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
-            if (Unavailable(data, claude) is { } problem) return problem;
+            if (Unavailable(data, coach) is { } problem) return problem;
 
             var state = game.Current;
             if (string.IsNullOrEmpty(state?.Hero?.Name))
@@ -54,39 +63,98 @@ public static class CoachEndpoints
             if (suggestion is null)
                 return Results.NotFound(new { message = $"Unknown hero '{state.Hero.Name}'" });
 
-            return await AskAsync(claude, CoachPrompts.ForItems(suggestion), log, ct);
+            return await AskAsync(coach, CoachPrompts.ForItems(suggestion), log, ct);
+        });
+
+        // Pre-game plan for your hero against this draft, from the stronger model.
+        // Missing fields come from Dota 2 (your hero) and the saved draft (teammates, enemies).
+        app.MapPost("/coach/plan", async (GamePlanRequest? request, GamePlanBuilder builder, DotaDataRepository data,
+            GameStateStore game, CurrentDraft draft, ICoachLlm coach, ILogger<ICoachLlm> log, CancellationToken ct) =>
+        {
+            if (Unavailable(data, coach) is { } problem) return problem;
+
+            // The overlay sends an empty body: everything then comes from the live game and the saved draft.
+            request ??= new GamePlanRequest();
+            var hero = string.IsNullOrWhiteSpace(request.Hero) ? game.Current?.Hero?.Name : request.Hero;
+            if (string.IsNullOrWhiteSpace(hero))
+                return Results.BadRequest(new { message = "Choose your hero first, or pick one in Dota 2." });
+
+            var enemies = request.Enemies.Count > 0 ? request.Enemies : draft.State.Enemies;
+            var allies = request.Allies.Count > 0 ? request.Allies : draft.State.Allies;
+            var facts = builder.Build(hero, allies, enemies);
+            if (facts is null)
+                return Results.NotFound(new { message = $"Unknown hero '{hero}'" });
+            if (facts.Enemies.Count == 0)
+                return Results.BadRequest(new { message = "Add at least one enemy hero first." });
+
+            var result = await AskAsync(coach, CoachPrompts.ForPlan(facts), log, ct, CoachPrompts.PlanSystem, coach.Smart);
+            // Errors (model not running, etc.) are passed through unchanged.
+            if (result is not Ok<CoachAnswer> { Value: { } answer })
+                return result;
+
+            // Sections are pre-split so the pages can show each part on its own line with its label.
+            return Results.Ok(new
+            {
+                answer.Text,
+                answer.Model,
+                answer.Cached,
+                Hero = facts.Me.Name,
+                Enemies = facts.Enemies.Select(e => e.Hero.Name),
+                Sections = CoachPrompts.ParsePlan(answer.Text).Select(s => new { s.Label, s.Text }),
+            });
         });
     }
 
-    private static IResult? Unavailable(DotaDataRepository data, ClaudeClient claude)
+    /// <summary>One answer from the coach. Cached = answered from memory without asking the model again.</summary>
+    public sealed record CoachAnswer(string Text, string Model, bool Cached);
+
+    /// <summary>Returns an error to show on the page when the coach can't answer yet, or null when it can.</summary>
+    private static IResult? Unavailable(DotaDataRepository data, ICoachLlm coach)
     {
-        if (!claude.IsConfigured)
-            return Results.Problem(
-                "No Anthropic API key. Run: dotnet user-secrets set \"Anthropic:ApiKey\" \"sk-ant-...\" --project src/Dota2Assistant.Api " +
-                "(or set the ANTHROPIC_API_KEY environment variable) and restart.",
-                statusCode: StatusCodes.Status503ServiceUnavailable);
+        if (!coach.IsConfigured)
+            return Results.Problem(coach.SetupHint, statusCode: StatusCodes.Status503ServiceUnavailable);
 
         return data.IsLoaded
             ? null
             : Results.Problem("Hero data is still downloading. Check /data/status.", statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static async Task<IResult> AskAsync(ClaudeClient claude, string prompt, ILogger log, CancellationToken ct)
+    /// <summary>
+    /// Asks the coach, or answers from the cache. <paramref name="system"/> defaults to the short-tip prompt and
+    /// <paramref name="call"/> to the quick model. Model errors become a 502 with the reason, for the page to show.
+    /// </summary>
+    private static async Task<IResult> AskAsync(ICoachLlm coach, string prompt, ILogger log, CancellationToken ct,
+        string? system = null, LlmCall? call = null)
     {
-        if (Cache.TryGetValue(prompt, out var cached))
-            return Results.Ok(new { text = cached, model = claude.Model, cached = true });
+        call ??= coach.Fast;
+        system ??= CoachPrompts.System;
+
+        // Same model, instructions and facts = same answer.
+        var key = call.Model + "\n" + system + "\n" + prompt;
+
+        if (Cache.TryGetValue(key, out var existing) && existing.IsCompletedSuccessfully)
+            return TypedResults.Ok(new CoachAnswer(existing.Result, call.Model, Cached: true));
+
+        // Keeps memory bounded. Clearing everything is fine: answers are cheap to get again.
+        if (Cache.Count >= MaxCacheEntries) Cache.Clear();
+        // Not tied to this request's cancellation: another caller may be waiting on the same answer.
+        var task = Cache.GetOrAdd(key, _ => coach.AskAsync(system, prompt, CancellationToken.None, call));
 
         try
         {
-            var text = await claude.AskAsync(CoachPrompts.System, prompt, ct);
-            if (Cache.Count >= MaxCacheEntries) Cache.Clear();
-            Cache[prompt] = text;
-            return Results.Ok(new { text, model = claude.Model, cached = false });
+            var text = await task.WaitAsync(ct);
+            return TypedResults.Ok(new CoachAnswer(text, call.Model, Cached: false));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException { InnerException: TimeoutException })
         {
-            log.LogWarning("Claude request failed: {Error}", ex.Message);
-            return Results.Problem($"Claude request failed: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
+            log.LogWarning("{Provider} request failed: {Error}", coach.Provider, ex.Message);
+            return Results.Problem($"{coach.Provider} request failed: {ex.Message}", statusCode: StatusCodes.Status502BadGateway);
+        }
+        finally
+        {
+            // Failed answers are not kept, so the next click tries again.
+            if (task.IsFaulted || task.IsCanceled)
+                Cache.TryRemove(new KeyValuePair<string, Task<string>>(key, task));
         }
     }
 }

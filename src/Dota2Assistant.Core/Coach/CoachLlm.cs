@@ -1,0 +1,35 @@
+namespace Dota2Assistant.Core.Coach;
+
+/// <summary>Which model to use for one request, and how much room it gets. Effort is only used by Claude.</summary>
+public sealed record LlmCall(string Model, int MaxTokens, string? Effort);
+
+/// <summary>A language model that turns our facts into advice: a local Ollama model or Claude.</summary>
+public interface ICoachLlm
+{
+    /// <summary>"Ollama" or "Claude", shown on the pages.</summary>
+    string Provider { get; }
+
+    bool IsConfigured { get; }
+
+    /// <summary>What to do when <see cref="IsConfigured"/> is false.</summary>
+    string SetupHint { get; }
+
+    /// <summary>Settings for quick live answers.</summary>
+    LlmCall Fast { get; }
+
+    /// <summary>Settings for the longer pre-game plan and post-match review.</summary>
+    LlmCall Smart { get; }
+
+    /// <summary>Asks with <see cref="Fast"/> unless <paramref name="call"/> says otherwise. Throws HttpRequestException on failure.</summary>
+    Task<string> AskAsync(string system, string prompt, CancellationToken ct, LlmCall? call = null);
+}
+
+public sealed class CoachOptions
+{
+    public const string Section = "Coach";
+
+    /// <summary>"Ollama" (free, runs on your PC, the default) or "Claude" (needs an Anthropic API key).</summary>
+    public string Provider { get; set; } = "Ollama";
+
+    public bool UseClaude => string.Equals(Provider?.Trim(), "Claude", StringComparison.OrdinalIgnoreCase);
+}

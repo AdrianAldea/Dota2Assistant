@@ -19,6 +19,86 @@ public static class CoachPrompts
         Be direct and practical: what to do and why.
         """;
 
+    /// <summary>Section labels of the pre-game plan, in order. The pages show each on its own line.</summary>
+    public static readonly string[] PlanSections = ["Lane", "Power spikes", "When to fight", "Focus", "Watch out"];
+
+    public static readonly string PlanSystem = $"""
+        You are an experienced Dota 2 coach preparing a player in the last minute before the game starts.
+        You get the draft and numbers calculated from public match data.
+        Use your general knowledge of hero abilities, items and common strategy to explain what to do.
+        Never invent statistics, win rates or patch details. Only quote numbers that are in the facts.
+        If you are unsure whether something is still true in the current patch, leave it out.
+        Write exactly {PlanSections.Length} lines, in this order, each starting with its label and a colon:
+        Lane: who you will likely face and how to play the matchup.
+        Power spikes: which levels or items make you strong, yours and the enemy's.
+        When to fight: when to group or take fights, and when to avoid them.
+        Focus: which enemy to kill or disable first in fights, and why.
+        Watch out: the enemy hero or combo most likely to kill you, and what to buy or do about it.
+        One or two short sentences per line. Plain text, no markdown, no extra lines.
+        """;
+
+    /// <summary>Builds the facts part of the game plan question: heroes, matchups, threats and the item path.</summary>
+    public static string ForPlan(GamePlanFacts f)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine($"My hero: {Describe(f.Me)}");
+        sb.AppendLine(f.Allies.Count == 0 ? "My teammates: not known yet" : "My teammates:");
+        foreach (var a in f.Allies) sb.AppendLine($"- {Describe(a)}");
+        sb.AppendLine();
+        sb.AppendLine("Enemy heroes (advantage = how much better my hero does against them than usual, from match data):");
+        foreach (var e in f.Enemies)
+        {
+            sb.Append($"- {Describe(e.Hero)}");
+            if (e.Threats.Count > 0) sb.Append($"; brings: {string.Join(", ", e.Threats)}");
+            sb.Append(e.Games > 0 ? $"; my advantage {Pct(e.Advantage)} over {e.Games} games" : "; no matchup data");
+            sb.AppendLine();
+        }
+        // Item lists come from the item suggester, so they already include answers to the enemy heroes.
+        if (f.StartItems.Count + f.EarlyItems.Count + f.MidItems.Count > 0) sb.AppendLine();
+        if (f.StartItems.Count > 0) sb.AppendLine($"Usual starting items: {string.Join(", ", f.StartItems)}");
+        if (f.EarlyItems.Count > 0) sb.AppendLine($"Suggested early items (popular on my hero plus answers to this lineup): {string.Join(", ", f.EarlyItems)}");
+        if (f.MidItems.Count > 0) sb.AppendLine($"Suggested mid-game items: {string.Join(", ", f.MidItems)}");
+        sb.AppendLine();
+        sb.AppendLine("Give me my game plan.");
+        return sb.ToString();
+    }
+
+    /// <summary>Splits a plan answer into (label, text) pairs. Lines without a known label are added to the previous section.</summary>
+    public static IReadOnlyList<(string Label, string Text)> ParsePlan(string answer)
+    {
+        var result = new List<(string Label, string Text)>();
+        foreach (var raw in answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var line = raw.TrimStart('-', '*', ' ').Replace("**", "");
+            var label = PlanSections.FirstOrDefault(s => line.StartsWith(s + ":", StringComparison.OrdinalIgnoreCase));
+            if (label is not null)
+                result.Add((label, line[(label.Length + 1)..].Trim()));
+            else if (result.Count > 0)
+                result[^1] = (result[^1].Label, (result[^1].Text + " " + line).Trim());
+            else
+                result.Add(("", line));
+        }
+        return result;
+    }
+
+    private static string Describe(HeroFacts h)
+    {
+        var details = new List<string>();
+        if (!string.IsNullOrEmpty(h.AttackType)) details.Add(h.AttackType.ToLowerInvariant());
+        if (Attr(h.PrimaryAttr) is { } attr) details.Add(attr);
+        if (h.Roles.Count > 0) details.Add(string.Join("/", h.Roles));
+        return details.Count == 0 ? h.Name : $"{h.Name} ({string.Join(", ", details)})";
+    }
+
+    private static string? Attr(string? a) => a switch
+    {
+        "str" => "strength",
+        "agi" => "agility",
+        "int" => "intelligence",
+        "all" => "universal",
+        _ => null,
+    };
+
     public static string ForDraft(DraftSuggestion s)
     {
         var sb = new StringBuilder();
