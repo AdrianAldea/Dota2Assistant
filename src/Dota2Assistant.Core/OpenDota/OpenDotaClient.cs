@@ -29,6 +29,8 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         PropertyNameCaseInsensitive = true,
+        // Some endpoints send ids as strings ("hero_id": "2").
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
     };
 
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -45,6 +47,10 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
 
     public Task<OdItemPopularity> GetItemPopularityAsync(int heroId, CancellationToken ct) =>
         GetAsync<OdItemPopularity>($"heroes/{heroId}/itemPopularity", ct);
+
+    /// <summary>Your games per hero over the last <paramref name="days"/> days. Empty when the profile is private.</summary>
+    public Task<List<OdPlayerHero>> GetPlayerHeroesAsync(long accountId, int days, CancellationToken ct) =>
+        GetAsync<List<OdPlayerHero>>($"players/{accountId}/heroes?date={days}", ct);
 
     /// <summary>One match, or null when OpenDota doesn't have it yet (it usually appears a few minutes after the game).</summary>
     public async Task<OdMatch?> GetMatchAsync(long matchId, CancellationToken ct)
@@ -84,7 +90,7 @@ public sealed class OpenDotaClient(HttpClient http, OpenDotaOptions options, Tim
 
             var url = string.IsNullOrWhiteSpace(options.ApiKey)
                 ? path
-                : $"{path}?api_key={Uri.EscapeDataString(options.ApiKey)}";
+                : $"{path}{(path.Contains('?') ? '&' : '?')}api_key={Uri.EscapeDataString(options.ApiKey)}";
 
             try
             {

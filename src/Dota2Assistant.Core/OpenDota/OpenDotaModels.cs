@@ -120,3 +120,15 @@ public sealed record OdPurchase(int Time, string Key);
 
 /// <summary>pct = share of players on this hero who did worse (0.8 = better than 80%).</summary>
 public sealed record OdBenchmark(double? Raw, double? Pct);
+
+/// <summary>/players/{account_id}/heroes: how one player did on each hero.</summary>
+public sealed record OdPlayerHero
+{
+    public int HeroId { get; init; }
+
+    /// <summary>Unix time in seconds of the last game on this hero.</summary>
+    public long LastPlayed { get; init; }
+
+    public int Games { get; init; }
+    public int Win { get; init; }
+}
