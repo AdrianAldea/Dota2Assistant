@@ -17,6 +17,7 @@ public static class Feature
     public const string Reviews = "reviews";
     public const string ScreenHeroes = "screen_heroes";
     public const string ScreenItems = "screen_items";
+    public const string RecordPrompts = "record_prompts";
 }
 
 /// <summary>One feature as shown on the Settings tab.</summary>
@@ -45,6 +46,7 @@ public sealed class FeatureSwitches
         new(Feature.Reviews, "Match reviews", "The coach reviews each match after it ends, or one you choose (Reviews tab)."),
         new(Feature.ScreenHeroes, "Recognize heroes on screen", "The overlay reads the heroes from the top bar of the Dota screen and fills in the draft."),
         new(Feature.ScreenItems, "Read enemy items on screen", "The overlay reads an enemy's items when you click on that hero."),
+        new(Feature.RecordPrompts, "Record coach questions", "Saves every coach question and answer as a test case for the model test bench (off by default)."),
     ];
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

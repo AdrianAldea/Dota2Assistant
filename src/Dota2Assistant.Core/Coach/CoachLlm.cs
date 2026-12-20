@@ -43,5 +43,14 @@ public sealed class CoachOptions
     /// <summary>The coach re-ranks the item suggestions for your exact game (overlay and Items tab).</summary>
     public bool SmartItems { get; set; } = true;
 
+    /// <summary>
+    /// Starting value of the "Record coach questions" switch: saves each question and answer as a test case for the
+    /// model test bench. Off by default; turn it on for a few matches when you want new test cases.
+    /// </summary>
+    public bool RecordPrompts { get; set; }
+
+    /// <summary>Where recorded questions go. Empty = %LOCALAPPDATA%\Dota2Assistant\eval-cases.</summary>
+    public string? RecordFolder { get; set; }
+
     public bool UseClaude => string.Equals(Provider?.Trim(), "Claude", StringComparison.OrdinalIgnoreCase);
 }

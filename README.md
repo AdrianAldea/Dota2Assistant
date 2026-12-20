@@ -30,7 +30,7 @@ It reads the game only through Valve's official **Game State Integration (GSI)**
 - [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [Your hero pool](#your-hero-pool) · [After the game](#after-the-game)
 
 **Part 3: Reference**
-- [Turn features on and off](#turn-features-on-and-off) · [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
+- [Turn features on and off](#turn-features-on-and-off) · [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Model test bench](#model-test-bench) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
 
 ---
 
@@ -344,6 +344,7 @@ Every feature has its own checkbox on the **Settings** tab of the draft page (ht
 | Match reviews | Automatic reviews after each match and the **Review match** button. Saved reviews still show. |
 | Recognize heroes on screen | The overlay reading the top bar. Same switch as the tray menu item. |
 | Read enemy items on screen | The overlay reading the bottom HUD. Same switch as the tray menu item. |
+| Record coach questions | **Off by default.** When on, every coach question and answer is saved as a test case for the [model test bench](#model-test-bench). |
 
 A feature that is off answers `403` with "… is turned off" if something still calls it. The old settings `Coach:LiveTips`, `Coach:AutoReview`, `Coach:SmartItems` and `Draft:UseHeroPool` are now only the starting values, used until you change that checkbox.
 
@@ -577,6 +578,35 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
   `http://localhost:5050/items/suggest?hero=axe&gold=2600&time=720&owned=item_blink&enemies=Riki,Lion`
 - Run all the tests with `dotnet test`: about 280 of them, in two projects. `tests/Dota2Assistant.Core.Tests` checks the rules (picks, items, tips, reviews, screen reading). `tests/Dota2Assistant.Api.Tests` starts the assistant in memory with a fake coach and fake hero data, calls the endpoints like the pages do, and runs the background services with a fake clock. GitHub runs them on every pull request (`.github/workflows/tests.yml`).
 
+## Model test bench
+
+The test bench answers "which local model is best for each coach feature?" with numbers instead of guesses. It replays real coach questions from your own games on several Ollama models, times each answer, scores it, and writes a report.
+
+**1. Record some questions.** Tick **Record coach questions** on the Settings tab and play a match or two with the coach features you want to test (game plan, live tips, questions, Why?, items, a review, the hero pool). Every question and answer is saved as one JSON file in `%LOCALAPPDATA%\Dota2Assistant\eval-cases` (or `Coach:RecordFolder`). Untick it when you have enough; 5 to 10 per feature is a good start.
+
+**2. Download the models to compare**, for example `ollama pull gemma4:12b`.
+
+**3. Run the bench** from the repository folder. Start a bot match first, so the models share the graphics card with Dota like in a real game:
+
+```
+dotnet run --project tools/Dota2Assistant.Eval -- --models gemma4:12b,qwen3:8b
+dotnet run --project tools/Dota2Assistant.Eval -- --models gemma4:12b,qwen3.8:27b --feature reviews --limit 5
+```
+
+Options: `--feature <key>` (one feature: `live_tips`, `game_plan`, `reviews`, `ask`, `why`, `smart_items`, `hero_pool`, `coach_explain`), `--limit <n>` (newest n per feature), `--think on|off` (default: on for the game plan, reviews and hero pool), `--repeat <n>`, `--cases <folder>`, `--out <folder>`, `--ollama <url>`.
+
+**4. Read the report** in `%LOCALAPPDATA%\Dota2Assistant\eval-results\<time>`:
+
+| File | What's in it |
+|---|---|
+| `summary.md` | One row per feature and model: answers, failures, median seconds, tokens per second, share of the model on the GPU (below 100% = partly on the CPU, slow), and the average of each score. |
+| `runs.csv` | Every single answer, for Excel or a chart. |
+| `answers.md` | Each question with every model's answer under it, and the answer from the real game, to read side by side. |
+
+**Scores (evaluators).** Each evaluator gives an answer a score from 0 to 1. Today there is one, `length`: is the answer short enough to read at that moment (30 words for a live tip, 60 for a question, 250 for a game plan)? New evaluators implement `IEvaluator` (`src/Dota2Assistant.Core/Eval/Evaluators.cs`) and are added to the list in `tools/Dota2Assistant.Eval/Program.cs`. Planned: rule checks from each case's `expect` block (words it must or must not mention), an AI judge (a bigger local model grading 1 to 5), and a blind sheet for you to score by hand.
+
+You can edit a saved case by hand, for example to add `"expect": { "must_mention": ["Black King Bar"], "must_not_mention": ["Pudge"], "max_words": 25 }`.
+
 ---
 
 ## Troubleshooting
@@ -626,12 +656,13 @@ src/Dota2Assistant.Api                 The assistant: Minimal API (http://localh
 src/Dota2Assistant.Core                Game state models, OpenDota data and cache, pick and item suggesters,
                                        AI coach (Ollama or Claude), enemy detection
 src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForms + WebView2, tray icon, hotkeys)
+tools/Dota2Assistant.Eval              Model test bench: replays recorded coach questions on local models
 tests/Dota2Assistant.Core.Tests        xUnit tests for the rules
 tests/Dota2Assistant.Api.Tests         xUnit tests for the endpoints and background services (in memory)
 .github/workflows/tests.yml            Runs every test on each pull request
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile, (16) enemy items from the screen.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile, (16) enemy items from the screen, (17) model test bench.
 
 ## License
 

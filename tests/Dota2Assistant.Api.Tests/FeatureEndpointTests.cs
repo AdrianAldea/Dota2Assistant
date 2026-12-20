@@ -171,7 +171,8 @@ public class FeatureEndpointTests
 
         Assert.Contains("fetch(\"/features\")", page);
         // The two screen readers are in the overlay app, not on this page (see the overlay's tray menu).
-        var onThisPage = FeatureSwitches.All.Where(f => f.Key is not (Feature.ScreenHeroes or Feature.ScreenItems));
+        // Recording coach questions has nothing to show or hide: it only saves files in the background.
+        var onThisPage = FeatureSwitches.All.Where(f => f.Key is not (Feature.ScreenHeroes or Feature.ScreenItems or Feature.RecordPrompts));
         Assert.All(onThisPage, f => Assert.Contains($"body.off-{f.Key} ", page));
     }
 
