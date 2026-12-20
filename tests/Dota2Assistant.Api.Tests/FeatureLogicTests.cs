@@ -38,6 +38,7 @@ public class FeatureLogicTests
         (Feature.Reviews, "POST", "/coach/review", "{}"),
         (Feature.ScreenHeroes, "POST", "/detect/screen", """{"left":[],"right":[]}"""),
         (Feature.ScreenItems, "POST", "/detect/items", """{"hero_id":32,"items":[]}"""),
+        (Feature.Knowledge, "GET", "/knowledge/search?q=axe", null),
     ];
 
     public static TheoryData<string> Features => [.. FeatureSwitches.All.Select(f => f.Key)];

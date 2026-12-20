@@ -139,7 +139,10 @@
   body.off-live_tips #tips,
   body.off-smart_items #coachItems,
   body.off-ask #coach-ask,
-  body.off-reviews #coach-review, body.off-reviews #reviewControls { display: none; }
+  body.off-reviews #coach-review, body.off-reviews #reviewControls,
+  body.off-knowledge #knowledge { display: none; }
+  #knowledge { margin-top: 14px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+  #knowledge .status { color: var(--muted); font-size: 13px; margin: 6px 0; }
 </style>
 </head>
 <body>
@@ -243,6 +246,11 @@
         overlay, and are kept after a restart.</p>
       <div class="switch-actions"><button id="allOnBtn">Turn all on</button><button id="allOffBtn">Turn all off</button></div>
       <div id="switches"><div class="empty">Loading…</div></div>
+      <div id="knowledge">
+        <b>Pub stats search (RAG)</b>
+        <div class="status" id="knowledgeStatus">Loading…</div>
+        <button id="knowledgeBtn">Rebuild from STRATZ</button>
+      </div>
     </div>
   </section>
 </main>
@@ -298,6 +306,28 @@ for (const [id, value] of [["allOnBtn", true], ["allOffBtn", false]])
   $(id).addEventListener("click", async () => { await Promise.all(features.map(f => setFeature(f.key, value))); await loadFeatures(); });
 // The overlay's tray menu can change the screen-reader switches too, so check now and then.
 setInterval(loadFeatures, 5000);
+
+// ---- Knowledge index (RAG) on the Settings tab: what it holds, and a button to rebuild it from STRATZ. ----
+async function loadKnowledge() {
+  const k = await fetch("/knowledge/status").then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!k) return;
+  let text;
+  if (k.rebuilding) text = k.progress || "Rebuilding…";
+  else if (!k.token_set) text = "Needs a STRATZ token (free, from stratz.com/api). See the README, section Pub stats search.";
+  else if (k.notes === 0) text = "Empty. Click Rebuild to download the stats for " + k.bracket + ".";
+  else text = `${k.notes} notes for ${k.built_for}, built ${new Date(k.built_at).toLocaleString()} with ${k.built_with}.`
+    + (k.needs_rebuild ? " Out of date: it rebuilds by itself, or click Rebuild." : "");
+  if (k.last_error) text += " Last rebuild failed: " + k.last_error;
+  $("knowledgeStatus").textContent = text;
+  $("knowledgeBtn").disabled = k.rebuilding || !k.token_set;
+}
+$("knowledgeBtn").addEventListener("click", async () => {
+  const r = await fetch("/knowledge/rebuild", { method: "POST" }).catch(() => null);
+  if (r && !r.ok) { const b = await r.json().catch(() => ({})); $("knowledgeStatus").textContent = b.message || b.detail || "Rebuild failed."; return; }
+  await loadKnowledge();
+});
+loadKnowledge();
+setInterval(loadKnowledge, 5000);
 
 function heroImg(h) {
   const initials = h.localized_name.split(/[\s-]/).map(w => w[0]).join("").slice(0, 3);

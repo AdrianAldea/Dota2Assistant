@@ -6,6 +6,7 @@ A real-time Dota 2 assistant that runs on your Windows PC. It tells you **which 
 - **Item suggestions:** what players buy on your hero at this point of the game, plus items that counter the enemies (BKB against magic and disables, Dust against invisible heroes, and so on). It knows your gold and items live.
 - **Overlay:** a small always-on-top window over the game, with hotkeys and a tray icon.
 - **Automatic heroes:** the overlay recognizes the heroes at the top of the Dota screen, during hero selection and in the game, and fills in your enemies and allies.
+- **Pub stats search (RAG, free):** the coach looks up how heroes do in public games at your rank, from [STRATZ](https://stratz.com), before it writes the game plan, answers "Why?" or answers a question. The stats are turned into short notes, embedded by a local model and searched in a SQLite file on your PC.
 - **AI coach (free, runs on your PC):** a local AI model writes a **game plan** for your draft (lane, power spikes, when to fight, who to focus), gives **live tips** at key moments of the match (repeated deaths, Roshan, power spikes, buyback), **reviews each match** afterwards with 3 to 5 concrete things to fix, and turns the suggestions into short tips. Claude can be used instead with an API key.
 
 ### Is it allowed?
@@ -30,7 +31,7 @@ It reads the game only through Valve's official **Game State Integration (GSI)**
 - [Before you queue](#before-you-queue) · [Hero selection](#during-hero-selection-pick-a-hero) · [Game plan](#after-the-picks-your-game-plan) · [In the game](#in-the-game-what-to-buy) · [Your hero pool](#your-hero-pool) · [After the game](#after-the-game)
 
 **Part 3: Reference**
-- [Turn features on and off](#turn-features-on-and-off) · [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
+- [Turn features on and off](#turn-features-on-and-off) · [Pub stats search (RAG)](#pub-stats-search-rag) · [Overlay controls and options](#overlay-controls-and-options) · [Automatic heroes from the screen](#automatic-heroes-from-the-screen) · [Enemy items from the screen](#enemy-items-from-the-screen) · [Automatic enemy detection (experimental)](#automatic-enemy-detection-experimental) · [Phone or second screen](#using-a-phone-or-second-screen) · [Updating](#updating-to-a-newer-version) · [Configuration](#configuration) · [How it works](#how-it-works) · [API endpoints](#api-endpoints) · [Testing without the game](#testing-without-the-game) · [Troubleshooting](#troubleshooting) · [Limitations](#limitations) · [Project layout](#project-layout)
 
 ---
 
@@ -177,6 +178,24 @@ dotnet user-secrets set "Coach:Provider" "Claude" --project src/Dota2Assistant.A
 ```
 
 Or set the `ANTHROPIC_API_KEY` environment variable and change `Coach:Provider` to `Claude` in `appsettings.json`. Restart the assistant afterwards. Claude uses Haiku for quick tips and Sonnet for the game plan. Same questions are answered from a cache, so asking again costs nothing.
+
+**Pub stats for your rank (optional, free).** The coach can look up matchup and lane statistics from public games at your rank. It needs a free STRATZ token and a small embedding model:
+
+1. Sign in at https://stratz.com with Steam, open **https://stratz.com/api** and copy your token (10,000 requests a day for free; a rebuild uses about 16).
+2. Store it outside the repository, and set your rank bracket (`HERALD_GUARDIAN`, `CRUSADER_ARCHON`, `LEGEND_ANCIENT` or `DIVINE_IMMORTAL`; leave it out for all games):
+
+   ```powershell
+   dotnet user-secrets set "Stratz:Token" "eyJ..." --project src/Dota2Assistant.Api
+   dotnet user-secrets set "Stratz:Bracket" "LEGEND_ANCIENT" --project src/Dota2Assistant.Api
+   ```
+
+3. Download the embedding model once (about 600 MB):
+
+   ```powershell
+   ollama pull embeddinggemma
+   ```
+
+4. Restart the assistant. Within a few minutes it builds the index by itself, and again every week. The **Settings** tab shows its state and has a **Rebuild from STRATZ** button. See [Pub stats search (RAG)](#pub-stats-search-rag) for how it works.
 
 Setup is done.
 
@@ -343,9 +362,51 @@ Every feature has its own checkbox on the **Settings** tab of the draft page (ht
 | In-game questions | Ctrl+Alt+A in the overlay and the question box on the Items tab. |
 | Match reviews | Automatic reviews after each match and the **Review match** button. Saved reviews still show. |
 | Recognize heroes on screen | The overlay reading the top bar. Same switch as the tray menu item. |
+| Pub stats search (RAG) | The STRATZ notes in the game plan, "Why?" and in-game questions, the weekly rebuild, and `/knowledge/search`. The prompts are then exactly as before. |
 | Read enemy items on screen | The overlay reading the bottom HUD. Same switch as the tray menu item. |
 
 A feature that is off answers `403` with "… is turned off" if something still calls it. The old settings `Coach:LiveTips`, `Coach:AutoReview`, `Coach:SmartItems` and `Draft:UseHeroPool` are now only the starting values, used until you change that checkbox.
+
+## Pub stats search (RAG)
+
+RAG (retrieval-augmented generation) means: before the model answers, look up the facts it needs and put them in the prompt. A small local model doesn't know how Axe does against Lion in Legend games this patch, and if you ask, it guesses. With RAG it reads the numbers instead.
+
+The OpenDota matchups the pick list uses come from pro games. These notes come from **public games at your rank**, from [STRATZ](https://stratz.com) (data credit: STRATZ).
+
+### The pipeline
+
+Building the index (once, then every week; `KnowledgeIndexer`):
+
+```
+STRATZ GraphQL ──► StratzClient ──► StratzChunker ──► OllamaEmbedder ──► KnowledgeStore
+ matchups and      16 requests,      2 notes per         each note         SQLite file,
+ lane results      8 heroes each     hero (vs, lane)     becomes a vector  one row per note
+```
+
+Answering (every game plan, "Why?" and in-game question; `KnowledgeService.NotesForAsync`):
+
+```
+question ("Axe against Lion, Riki: laning stage and matchups")
+   │ embed with the same model
+   ▼
+filter: only notes about the heroes in the draft ──► rank by cosine similarity ──► top 4 notes ──► prompt
+```
+
+| Step | File | What to look at |
+|---|---|---|
+| Fetch | `src/Dota2Assistant.Core/Stratz/StratzClient.cs` | One GraphQL query asks for 8 heroes at once, with aliases (`m2: matchUp(heroId: 2 ...)`), because STRATZ counts requests, not fields. GraphQL errors come inside a 200 answer. |
+| Chunk | `src/Dota2Assistant.Core/Knowledge/StratzChunker.cs` | Numbers become sentences ("Axe is weakest against: ..."), because both the model and the embedding model read text. Pairs under 100 games are left out. |
+| Embed | `src/Dota2Assistant.Core/Knowledge/OllamaEmbedder.cs` | `POST /api/embed` on Ollama. EmbeddingGemma expects a different prefix for questions and for notes. |
+| Store and search | `src/Dota2Assistant.Core/Knowledge/KnowledgeStore.cs`, `VectorMath.cs` | Vectors are normalized once when saved, so a search is one dot product per note. Brute force is fine below about a million notes. |
+| Use | `src/Dota2Assistant.Api/Knowledge/KnowledgeService.cs`, `Endpoints/CoachEndpoints.cs` | A failed or slow search never fails the coach: the prompt is then exactly as before. |
+
+Try it in the browser to see what the coach gets: http://localhost:5050/knowledge/search?q=who+wins+the+lane&heroes=Axe,Lion
+
+### Ideas to take it further
+
+- **More sources:** Dota's ability and item texts (already downloaded in `DotaData`), patch notes, or your own past match reviews. Each is a new chunker and a `ReplaceSource` call with its own source name.
+- **Measure it:** run the same game plans with the feature on and off and score the answers. That before-and-after number is what makes RAG worth it.
+- **Hybrid search:** add a keyword score (BM25) next to the cosine score, so exact hero names count for more.
 
 ## Overlay controls and options
 
@@ -479,6 +540,11 @@ All settings live in `src/Dota2Assistant.Api/appsettings.json`. Keep keys in use
 | `Ollama:MaxTokens` / `PlanMaxTokens` | `400` / `900` | Maximum answer length. |
 | `Ollama:Think` | `false` | Let the model think first. Better answers, several times slower. |
 | `Ollama:KeepAlive` | `30m` | How long the model stays in video memory after a question. |
+| `Stratz:Token` | empty | Your free STRATZ API token, for [Pub stats search](#pub-stats-search-rag). Use user-secrets or `STRATZ_API_TOKEN`. |
+| `Stratz:Bracket` | empty | Your rank bracket: `HERALD_GUARDIAN`, `CRUSADER_ARCHON`, `LEGEND_ANCIENT` or `DIVINE_IMMORTAL`. Empty = all public games. |
+| `Knowledge:EmbedModel` | `embeddinggemma` | Ollama embedding model. Changing it rebuilds the index, since vectors from two models can't be compared. |
+| `Knowledge:TopK` | `4` | How many notes go into a prompt. |
+| `Knowledge:Path` | empty | The index file. Empty = `%LOCALAPPDATA%\Dota2Assistant\knowledge.db`. |
 | `Anthropic:ApiKey` | empty | Claude API key. Use user-secrets or `ANTHROPIC_API_KEY`. |
 | `Anthropic:Model` | `claude-haiku-5-5` | Claude model for quick tips. |
 | `Anthropic:MaxTokens` | `1500` | Maximum answer length, including the model's thinking. |
@@ -499,6 +565,7 @@ Dota 2 ──(GSI: your hero, gold, items, game phase)──► Dota2Assistant.A
                                                           │                   item builds; cached daily)
 server_log.txt + Steam realtime stats ──(enemies)────────►│◄── AI coach: Ollama on your PC, or Claude API
                                                           │    (game plan and tips, cached)
+STRATZ (pub stats for your rank) ─► notes ─► embeddings ─►│◄── knowledge index (SQLite, searched before the coach answers)
 overlay: hero bar on screen ──(all ten heroes)───────────►│
                                                           │
                               draft page (/)  ◄───────────┼───────────►  overlay (/overlay.html)
@@ -535,7 +602,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | GET | `/overlay.html` | Compact overlay page |
 | GET | `/health` | Health check |
 | GET | `/features` | Every feature and whether it's on (Settings tab) |
-| PUT | `/features/{key}` | Turn one on or off. Body `{"on": false}`. Keys: `picks`, `items`, `hero_pool`, `coach_explain`, `why`, `game_plan`, `live_tips`, `smart_items`, `ask`, `reviews`, `screen_heroes`, `screen_items` |
+| PUT | `/features/{key}` | Turn one on or off. Body `{"on": false}`. Keys: `picks`, `items`, `hero_pool`, `coach_explain`, `why`, `game_plan`, `live_tips`, `smart_items`, `ask`, `reviews`, `screen_heroes`, `screen_items`, `knowledge` |
 | POST | `/gsi` | Dota 2 posts the game state here |
 | GET | `/state` | Latest game state: hero, gold, items, abilities, and how many seconds ago it arrived |
 | GET | `/state/raw` | Exactly what Dota 2 sent last (includes the auth token, local use only) |
@@ -567,6 +634,9 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 | POST | `/detect/items` | The overlay sends what it read: `{"hero_id": 11, "items": ["blink"]}` |
 | GET | `/detect/items/targets` | What the overlay looks for: the enemies' abilities and the item list |
 | GET | `/detect/status` | What automatic enemy detection last saw |
+| GET | `/knowledge/status` | The knowledge index: notes, bracket, embedding model, when it was built, rebuild progress |
+| POST | `/knowledge/rebuild` | Rebuild the index from STRATZ now (takes a minute or two; follow it on `/knowledge/status`) |
+| GET | `/knowledge/search?q=...&heroes=Axe,Lion&top=5` | What the coach would be given for a question, with each note's similarity score |
 
 ---
 
@@ -575,7 +645,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 - Open `src/Dota2Assistant.Api/Dota2Assistant.Api.http` in Visual Studio or Rider and send the requests. They simulate Dota 2 using the payloads in `samples/`, so you can see the Items tab and the overlay without starting a match. After 2 minutes without a new one, the pages treat Dota as closed, so send it again.
 - `/items/suggest` takes query parameters, so you can try any situation:
   `http://localhost:5050/items/suggest?hero=axe&gold=2600&time=720&owned=item_blink&enemies=Riki,Lion`
-- Run all the tests with `dotnet test`: about 280 of them, in two projects. `tests/Dota2Assistant.Core.Tests` checks the rules (picks, items, tips, reviews, screen reading). `tests/Dota2Assistant.Api.Tests` starts the assistant in memory with a fake coach and fake hero data, calls the endpoints like the pages do, and runs the background services with a fake clock. GitHub runs them on every pull request (`.github/workflows/tests.yml`).
+- Run all the tests with `dotnet test`: about 380 of them, in two projects. `tests/Dota2Assistant.Core.Tests` checks the rules (picks, items, tips, reviews, screen reading). `tests/Dota2Assistant.Api.Tests` starts the assistant in memory with a fake coach and fake hero data, calls the endpoints like the pages do, and runs the background services with a fake clock. GitHub runs them on every pull request (`.github/workflows/tests.yml`).
 
 ---
 
@@ -612,6 +682,7 @@ Items you have and their components are skipped. Plain components like Ogre Axe 
 - How well a hero pairs with your teammates isn't scored yet.
 - Live tips can't use who killed you or enemy positions: Dota doesn't send those to players. Enemy items are known only when the overlay has seen them on screen.
 - `EnemyThreats.cs` covers 68 heroes. Heroes not listed add no counter items, so extend the list as you find gaps.
+- The STRATZ notes list each hero's 8 best and worst matchups and lanes, so a pair in the middle isn't in them. Embeddings match a note by what it is about (heroes, lanes, counters), not by its numbers, which is why the search first keeps only the notes about the heroes in the draft.
 - Matchup data comes from a few hundred pro and league games per pair over the last 12 months, and the popular item builds from the hero's last 100 pro games. That's a good signal, but pubs play differently and patches change things.
 
 ---
@@ -624,14 +695,15 @@ samples/                               Example game states for testing without t
 src/Dota2Assistant.Api                 The assistant: Minimal API (http://localhost:5050),
                                        draft page (wwwroot/index.html), overlay page (wwwroot/overlay.html)
 src/Dota2Assistant.Core                Game state models, OpenDota data and cache, pick and item suggesters,
-                                       AI coach (Ollama or Claude), enemy detection
+                                       AI coach (Ollama or Claude), enemy detection, STRATZ client (Stratz/),
+                                       knowledge index for RAG (Knowledge/)
 src/Dota2Assistant.Overlay             Native always-on-top overlay app (WinForms + WebView2, tray icon, hotkeys)
 tests/Dota2Assistant.Core.Tests        xUnit tests for the rules
 tests/Dota2Assistant.Api.Tests         xUnit tests for the endpoints and background services (in memory)
 .github/workflows/tests.yml            Runs every test on each pull request
 ```
 
-Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile, (16) enemy items from the screen.
+Built in steps: (1) game state receiver, (2) OpenDota data, (3) pick suggester and draft page, (4) item suggestions, (5) Ask Claude, (6) overlay, (7) automatic enemy detection, (8) hero recognition from the screen, (9) AI game plan with a free local model, (10) live coach tips, (11) post-match reviews, (12) "Why?" explanations, (13) questions during the game, (14) smarter item builds, (15) hero pool profile, (16) enemy items from the screen, (17) pub stats search (RAG) from STRATZ.
 
 ## License
 
