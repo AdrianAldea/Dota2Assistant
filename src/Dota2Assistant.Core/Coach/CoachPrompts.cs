@@ -28,8 +28,23 @@ public static class CoachPrompts
         """;
 
     /// <summary>The question and the live facts.</summary>
-    public static string ForQuestion(string question, IEnumerable<string> facts) =>
-        "Live game:\n" + string.Join("\n", facts.Select(f => "- " + f)) + "\n\nMy question: " + question.Trim();
+    /// <param name="notes">Notes found in the knowledge index (RAG) for this question, or null.</param>
+    public static string ForQuestion(string question, IEnumerable<string> facts, IReadOnlyList<string>? notes = null) =>
+        "Live game:\n" + string.Join("\n", facts.Select(f => "- " + f)) + "\n" + KnowledgeBlock(notes) + "\nMy question: " + question.Trim();
+
+    /// <summary>
+    /// The notes the knowledge search (RAG) found, as a block of the prompt. Empty when there are none, so prompts
+    /// without the index stay exactly as before (and keep hitting the answer cache).
+    /// </summary>
+    public static string KnowledgeBlock(IReadOnlyList<string>? notes)
+    {
+        if (notes is not { Count: > 0 }) return "";
+        var sb = new StringBuilder();
+        sb.AppendLine();
+        sb.AppendLine("Public-game statistics from STRATZ that may help (you may quote these numbers):");
+        foreach (var n in notes) sb.AppendLine($"- {n}");
+        return sb.ToString();
+    }
 
     /// <summary>For the "Why?" links: the mechanics behind one suggestion.</summary>
     public const string WhySystem = """
@@ -42,7 +57,7 @@ public static class CoachPrompts
         """;
 
     /// <summary>Why a hero is suggested against these enemies.</summary>
-    public static string ForWhyPick(HeroFacts hero, PickCandidate pick, IReadOnlyList<EnemyFacts> enemies)
+    public static string ForWhyPick(HeroFacts hero, PickCandidate pick, IReadOnlyList<EnemyFacts> enemies, IReadOnlyList<string>? notes = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Suggested pick: {Describe(hero)}. Total score {Pct(pick.Score)}.");
@@ -52,6 +67,7 @@ public static class CoachPrompts
             if (e.Threats.Count > 0) sb.Append($" (brings {string.Join(", ", e.Threats)})");
             sb.AppendLine(e.Games > 0 ? $": advantage {Pct(e.Advantage)} over {e.Games} games" : ": no matchup data");
         }
+        sb.Append(KnowledgeBlock(notes));
         sb.AppendLine();
         sb.AppendLine($"Why is {hero.Name} good or bad against these heroes? Name the abilities or items that decide the matchups with the biggest numbers.");
         return sb.ToString();
@@ -155,7 +171,8 @@ public static class CoachPrompts
         """;
 
     /// <summary>Builds the facts part of the game plan question: heroes, matchups, threats and the item path.</summary>
-    public static string ForPlan(GamePlanFacts f)
+    /// <param name="notes">Notes found in the knowledge index (RAG) for this draft, or null.</param>
+    public static string ForPlan(GamePlanFacts f, IReadOnlyList<string>? notes = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"My hero: {Describe(f.Me)}");
@@ -181,6 +198,7 @@ public static class CoachPrompts
         if (f.StartItems.Count > 0) sb.AppendLine($"Usual starting items: {string.Join(", ", f.StartItems)}");
         if (f.EarlyItems.Count > 0) sb.AppendLine($"Suggested early items (popular on my hero plus answers to this lineup): {string.Join(", ", f.EarlyItems)}");
         if (f.MidItems.Count > 0) sb.AppendLine($"Suggested mid-game items: {string.Join(", ", f.MidItems)}");
+        sb.Append(KnowledgeBlock(notes));
         sb.AppendLine();
         sb.AppendLine("Give me my game plan.");
         return sb.ToString();

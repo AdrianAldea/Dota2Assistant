@@ -2,6 +2,7 @@ using Dota2Assistant.Api.Coach;
 using Dota2Assistant.Api.Data;
 using Dota2Assistant.Api.Detection;
 using Dota2Assistant.Api.Endpoints;
+using Dota2Assistant.Api.Knowledge;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Detection;
@@ -10,8 +11,10 @@ using Dota2Assistant.Core.Eval;
 using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.Items;
+using Dota2Assistant.Core.Knowledge;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.State;
+using Dota2Assistant.Core.Stratz;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -99,6 +102,26 @@ builder.Services.AddSingleton<MatchReviewer>();
 builder.Services.AddSingleton<PostMatchReviewService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PostMatchReviewService>());
 
+// Step 6: knowledge index (RAG). STRATZ pub stats for your rank, turned into notes, embedded by a local Ollama model
+// and saved in a SQLite file. The coach searches it before the game plan, "Why?" and in-game questions.
+var stratzOptions = builder.Configuration.GetSection(StratzOptions.Section).Get<StratzOptions>() ?? new();
+if (!stratzOptions.HasToken)
+    stratzOptions.Token = Environment.GetEnvironmentVariable("STRATZ_API_TOKEN");
+var knowledgeOptions = builder.Configuration.GetSection(KnowledgeOptions.Section).Get<KnowledgeOptions>() ?? new();
+builder.Services.AddSingleton(stratzOptions);
+builder.Services.AddSingleton(knowledgeOptions);
+builder.Services.AddSingleton<IStratzSource>(new StratzClient(
+    new HttpClient { BaseAddress = new Uri(stratzOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(60) }, stratzOptions));
+// Same Ollama server as the coach, even when the coach itself uses Claude: embeddings stay free and local.
+builder.Services.AddSingleton<IEmbedder>(new OllamaEmbedder(
+    new HttpClient { BaseAddress = new Uri(ollamaOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(120) }, knowledgeOptions));
+builder.Services.AddSingleton(new KnowledgeStore(
+    string.IsNullOrWhiteSpace(knowledgeOptions.Path) ? KnowledgeStore.DefaultPath() : knowledgeOptions.Path));
+builder.Services.AddSingleton<KnowledgeIndexer>();
+builder.Services.AddSingleton<KnowledgeRetriever>();
+builder.Services.AddSingleton<KnowledgeService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<KnowledgeService>());
+
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = GsiJson.Options.PropertyNamingPolicy;
@@ -141,6 +164,7 @@ app.MapItemEndpoints();
 app.MapCoachEndpoints();
 app.MapDetectionEndpoints();
 app.MapFeatureEndpoints();
+app.MapKnowledgeEndpoints();
 
 app.Run();
 

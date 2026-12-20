@@ -2,6 +2,7 @@ using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Draft;
 using Dota2Assistant.Core.Features;
+using Dota2Assistant.Core.Knowledge;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -20,6 +21,7 @@ public sealed class TestApp(bool loadData = true, bool coachConfigured = true) :
     public const string Token = "dota2assistant-local-token";
 
     public FakeCoach Coach { get; } = new() { Configured = coachConfigured };
+    public FakeEmbedder Embedder { get; } = new();
     public string Folder { get; } = Path.Combine(Path.GetTempPath(), $"d2a-tests-{Guid.NewGuid():N}");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -41,6 +43,11 @@ public sealed class TestApp(bool loadData = true, bool coachConfigured = true) :
             // Every feature on, saved in the temp folder rather than the real %LOCALAPPDATA%.
             services.RemoveAll<FeatureSwitches>();
             services.AddSingleton(new FeatureSwitches(Path.Combine(Folder, "features.json")));
+            // The knowledge index in the temp folder, with a fake embedding model instead of Ollama.
+            services.RemoveAll<KnowledgeStore>();
+            services.AddSingleton(new KnowledgeStore(Path.Combine(Folder, "knowledge.db")));
+            services.RemoveAll<IEmbedder>();
+            services.AddSingleton<IEmbedder>(Embedder);
         });
     }
 
@@ -86,4 +93,33 @@ public sealed class FakeCoach : ICoachLlm
     }
 
     public string LastPrompt { get { lock (_lock) return Calls[^1].Prompt; } }
+}
+
+/// <summary>
+/// An embedding model for tests: each text becomes a vector of how often it names each word in <see cref="Words"/>,
+/// so texts that share words are close, as with a real model, and the results are predictable.
+/// </summary>
+public sealed class FakeEmbedder : IEmbedder
+{
+    public static readonly string[] Words = ["axe", "riki", "lion", "lane", "counters", "bane", "legion"];
+
+    public Exception? Error { get; set; }
+    public List<string> Queries { get; } = [];
+    public string Model => "fake-embed";
+
+    public Task<float[][]> EmbedDocumentsAsync(IReadOnlyList<string> texts, CancellationToken ct) =>
+        Task.FromResult(texts.Select(Vector).ToArray());
+
+    public Task<float[]> EmbedQueryAsync(string text, CancellationToken ct)
+    {
+        Queries.Add(text);
+        return Error is { } error ? Task.FromException<float[]>(error) : Task.FromResult(Vector(text));
+    }
+
+    public static float[] Vector(string text)
+    {
+        var lower = text.ToLowerInvariant();
+        // The extra 0.1 keeps a text without any of the words from being a zero vector.
+        return [.. Words.Select(w => (float)(lower.Split(w).Length - 1)), 0.1f];
+    }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Dota2Assistant.Api.Coach;
+using Dota2Assistant.Api.Knowledge;
 using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.OpenDota;
 using Dota2Assistant.Core.Data;
@@ -127,7 +128,7 @@ public static class CoachEndpoints
 
         // A question during the match (overlay hotkey or the Items tab), answered from the live game.
         app.MapPost("/coach/ask", async (AskRequest request, ItemSuggester suggester, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, LiveCoach live, LiveTipFeed tips,
+            GameStateStore game, CurrentDraft draft, EnemyItemLog enemyItems, LiveCoach live, LiveTipFeed tips, KnowledgeService knowledge,
             ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (FeatureEndpoints.Off(features, Feature.Ask) is { } off) return off;
@@ -147,12 +148,15 @@ public static class CoachEndpoints
             var facts = GameQuestion.Facts(state, items, allies, live.RoshanKills, tips.All,
                 name => data.FindItem(name)?.DisplayName ?? name.Replace("item_", ""),
                 enemyItems.Describe(id => data.GetHero(id)?.LocalizedName, key => data.FindItem(key)?.DisplayName));
-            return await AskAsync(cache, coach, CoachPrompts.ForQuestion(request.Question, facts), log, ct, CoachPrompts.AskSystem);
+            // RAG: the question itself is the search, limited to the heroes in this game.
+            var heroes = new[] { state?.Hero?.Name }.Concat(draft.State.Allies).Concat(draft.State.Enemies).OfType<string>();
+            var notes = await knowledge.NotesForAsync(request.Question, heroes, ct);
+            return await AskAsync(cache, coach, CoachPrompts.ForQuestion(request.Question, facts, notes), log, ct, CoachPrompts.AskSystem);
         });
 
         // "Why?" on a pick suggestion: the abilities or items behind the matchup numbers. Cached per hero and enemies.
         app.MapPost("/coach/why/pick", async (WhyPickRequest request, GamePlanBuilder builder, DotaDataRepository data,
-            ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
+            KnowledgeService knowledge, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features, ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (FeatureEndpoints.Off(features, Feature.Why) is { } off) return off;
             if (Unavailable(data, coach) is { } problem) return problem;
@@ -161,7 +165,10 @@ public static class CoachEndpoints
             if (m.Enemies.Count == 0)
                 return Results.BadRequest(new { message = "Add at least one enemy hero first." });
 
-            return await AskAsync(cache, coach, CoachPrompts.ForWhyPick(m.Hero, m.Pick, m.Enemies), log, ct, CoachPrompts.WhySystem);
+            var enemyNames = m.Enemies.Select(e => e.Hero.Name).ToList();
+            var notes = await knowledge.NotesForAsync(
+                $"{m.Hero.Name} against {string.Join(", ", enemyNames)}: who counters whom", enemyNames.Prepend(m.Hero.Name), ct);
+            return await AskAsync(cache, coach, CoachPrompts.ForWhyPick(m.Hero, m.Pick, m.Enemies, notes), log, ct, CoachPrompts.WhySystem);
         });
 
         // "Why?" on an item suggestion, for your hero (from Dota, or given) and the saved enemies.
@@ -260,7 +267,7 @@ public static class CoachEndpoints
         // Pre-game plan for your hero against this draft, from the stronger model.
         // Missing fields come from Dota 2 (your hero) and the saved draft (teammates, enemies).
         app.MapPost("/coach/plan", async (GamePlanRequest? request, GamePlanBuilder builder, DotaDataRepository data,
-            GameStateStore game, CurrentDraft draft, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features,
+            GameStateStore game, CurrentDraft draft, KnowledgeService knowledge, ICoachLlm coach, CoachAnswerCache cache, FeatureSwitches features,
             ILogger<ICoachLlm> log, CancellationToken ct) =>
         {
             if (FeatureEndpoints.Off(features, Feature.GamePlan) is { } off) return off;
@@ -280,7 +287,11 @@ public static class CoachEndpoints
             if (facts.Enemies.Count == 0)
                 return Results.BadRequest(new { message = "Add at least one enemy hero first." });
 
-            var result = await AskAsync(cache, coach, CoachPrompts.ForPlan(facts), log, ct, CoachPrompts.PlanSystem, coach.Smart);
+            // RAG: find the notes about my hero and the enemies: who wins the lane, who counters whom.
+            var enemyNames = facts.Enemies.Select(e => e.Hero.Name).ToList();
+            var notes = await knowledge.NotesForAsync(
+                $"{facts.Me.Name} against {string.Join(", ", enemyNames)}: laning stage and matchups", enemyNames.Prepend(facts.Me.Name), ct);
+            var result = await AskAsync(cache, coach, CoachPrompts.ForPlan(facts, notes), log, ct, CoachPrompts.PlanSystem, coach.Smart);
             // Errors (model not running, etc.) are passed through unchanged.
             if (result is not Ok<CoachAnswer> { Value: { } answer })
                 return result;
