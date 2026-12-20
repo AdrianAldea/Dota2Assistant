@@ -18,6 +18,7 @@ public static class Feature
     public const string ScreenHeroes = "screen_heroes";
     public const string ScreenItems = "screen_items";
     public const string Knowledge = "knowledge";
+    public const string RecordPrompts = "record_prompts";
 }
 
 /// <summary>One feature as shown on the Settings tab.</summary>
@@ -47,6 +48,7 @@ public sealed class FeatureSwitches
         new(Feature.ScreenHeroes, "Recognize heroes on screen", "The overlay reads the heroes from the top bar of the Dota screen and fills in the draft."),
         new(Feature.ScreenItems, "Read enemy items on screen", "The overlay reads an enemy's items when you click on that hero."),
         new(Feature.Knowledge, "Pub stats search (RAG)", "The coach looks up STRATZ matchup and lane stats for your rank before the game plan, \"Why?\" and in-game questions. Needs a STRATZ token."),
+        new(Feature.RecordPrompts, "Record coach questions", "Saves every coach question and answer as a test case for the model test bench (off by default)."),
     ];
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

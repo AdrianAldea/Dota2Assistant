@@ -7,6 +7,7 @@ using Dota2Assistant.Core.Coach;
 using Dota2Assistant.Core.Data;
 using Dota2Assistant.Core.Detection;
 using Dota2Assistant.Core.Draft;
+using Dota2Assistant.Core.Eval;
 using Dota2Assistant.Core.Features;
 using Dota2Assistant.Core.Gsi;
 using Dota2Assistant.Core.Items;
@@ -33,6 +34,7 @@ builder.Services.AddSingleton(new FeatureSwitches(
         [Feature.Reviews] = coachDefaults.AutoReview,
         [Feature.SmartItems] = coachDefaults.SmartItems,
         [Feature.HeroPool] = draftDefaults.UseHeroPool,
+        [Feature.RecordPrompts] = coachDefaults.RecordPrompts,
     }));
 
 // Step 1: live game state from Dota 2
@@ -80,9 +82,13 @@ builder.Services.AddSingleton(coachOptions);
 builder.Services.AddSingleton(claudeOptions);
 builder.Services.AddSingleton(ollamaOptions);
 // The game plan thinks longer, and a local model may first have to load into video memory, so allow more than 30 seconds.
-builder.Services.AddSingleton<ICoachLlm>(coachOptions.UseClaude
+ICoachLlm realCoach = coachOptions.UseClaude
     ? new ClaudeClient(new HttpClient { BaseAddress = new Uri(claudeOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(90) }, claudeOptions)
-    : new OllamaClient(new HttpClient { BaseAddress = new Uri(ollamaOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(180) }, ollamaOptions));
+    : new OllamaClient(new HttpClient { BaseAddress = new Uri(ollamaOptions.BaseUrl), Timeout = TimeSpan.FromSeconds(180) }, ollamaOptions);
+// Every coach call goes through the recorder. It only saves a copy while "Record coach questions" is on (Settings tab),
+// to collect real test cases for the model test bench (tools/Dota2Assistant.Eval).
+builder.Services.AddSingleton<ICoachLlm>(sp => new RecordingCoachLlm(realCoach, sp.GetRequiredService<FeatureSwitches>(),
+    string.IsNullOrWhiteSpace(coachOptions.RecordFolder) ? EvalCaseFiles.DefaultFolder() : coachOptions.RecordFolder));
 builder.Services.AddSingleton<GamePlanBuilder>();
 builder.Services.AddSingleton<CoachAnswerCache>();
 // Live tips during the match: rules pick the moment, the model writes one sentence.
